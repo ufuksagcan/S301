@@ -13,6 +13,7 @@ import numpy as np
 
 from .client import BASE_PORT, FPS, GameError
 from .env import CelesteEnv, EnvConfig
+from .navigation import TILE, distance_field
 
 
 def open_env(cfg: EnvConfig, fake: bool) -> CelesteEnv:
@@ -39,6 +40,7 @@ def config(args, index: int = 0) -> EnvConfig:
         route=args.route.split(","), area=args.area, mode=args.mode, port=args.port + index,
         frames_per_action=args.frames_per_action, max_frames=args.max_frames,
         chain=getattr(args, "chain", False), explore=getattr(args, "explore", 0.0),
+        open_legs=args.legs if getattr(args, "unlock", None) else None,
     )
 
 
@@ -83,6 +85,38 @@ def check(args) -> None:
     env.close()
 
 
+def rooms(args) -> None:
+    """Rotanın ilk odasından başlayıp geçişleri izler. Hangi geçişin oynanabildiğini oyun bilir, bu liste bilmez."""
+    game = open_env(config(args), args.fake).game
+    queue, seen = [args.route.split(",")[0]], set()
+    while queue:
+        name = queue.pop(0)
+        if name in seen:
+            continue
+        seen.add(name)
+        try:
+            room, _ = game.reset(args.area, args.mode, name)
+        except GameError as e:
+            print(f"{name}: açılamadı ({e})")
+            continue
+        exits = []
+        for other in (n["name"] for n in room.neighbors):
+            try:
+                field = distance_field(room, other)
+            except ValueError:
+                continue
+            far = np.inf
+            for x, y in room.spawns:
+                col, row = int((x - room.x) // TILE), int((y - room.y) // TILE)
+                near = field[max(row - 2, 0):row + 1, max(col - 1, 0):col + 2]
+                far = min(far, near.min(initial=np.inf))
+            if np.isfinite(far):
+                exits.append(f"{other} ({far:.0f} karo)")
+                queue.append(other)
+        print(f"{name}: {', '.join(exits) or 'çıkış yok'}")
+    game.close()
+
+
 def stay_awake() -> None:
     """Bu program çalıştığı sürece Windows'un uykuya geçmesini engeller, ayarları değiştirmez."""
     if sys.platform == "win32":
@@ -113,7 +147,7 @@ def train(args) -> None:
         )
     saver = CheckpointCallback(max(100_000 // args.envs, 1), str(out), name_prefix="model")
     try:
-        model.learn(args.steps, callback=[saver, Progress()], reset_num_timesteps=not args.resume)
+        model.learn(args.steps, callback=[saver, Progress(args.route.split(","), args.unlock, args.legs)], reset_num_timesteps=not args.resume)
     except KeyboardInterrupt:
         print("Durduruldu, model kaydediliyor")
     finally:
@@ -159,8 +193,13 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", default="cpu")
     p.add_argument("--threads", type=int, default=4, help="ağın hesabında kullanılacak işlemci sayısı")
+    p.add_argument("--unlock", type=float, metavar="ORAN",
+                   help="rotayı oda oda aç: en yeni odanın başarısı bu orana ulaşınca sıradakini ekle")
+    p.add_argument("--legs", type=int, default=1, help="--unlock ile başlarken açık olan oda sayısı")
     p.add_argument("--explore", type=float, default=0.5,
                    help="modelin daha önce ulaştığı bir noktadan başlayan denemelerin oranı")
+
+    p = command("rooms", rooms, "bölümün odalarını ve aralarındaki geçişleri listele")
 
     p = command("evaluate", evaluate, "modeli ölç")
     p.add_argument("model")

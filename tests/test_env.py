@@ -218,3 +218,23 @@ def test_without_exploring_every_try_is_from_the_start(port):
         env.step([2, 0, 0, 0, 0])
         assert env.from_start and not env._reached["2"]
     env.close()
+
+
+def test_rooms_open_one_by_one(port):
+    env = make(port, route=["1", "2", "3"], open_legs=1)
+    env.reset(seed=0)
+    assert {env._pick_leg() for _ in range(30)} == {0}
+    env.open_legs(2)
+    assert {env._pick_leg() for _ in range(30)} == {0, 1}
+    env.close()
+
+
+def test_later_rooms_start_at_the_spawn_near_the_previous_room(port):
+    env = make(port, route=["1", "2", "3"])
+    env.leg = 1
+    here = room(["000"], [{"name": "1", "x": -80, "y": 0, "w": 80, "h": 24}])
+    here.spawns = [(500, 20), (12, 20)]
+    assert env._entry(here) == (12, 20)
+    env.leg = 0
+    assert env._entry(here) is None
+    env.close()

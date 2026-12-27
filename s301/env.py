@@ -32,6 +32,7 @@ class EnvConfig:
     frames_per_action: int = 4
     max_frames: int = 900  # oda başına
     start_jitter: int = 12  # başlangıcı en çok kaç piksel kaydıralım
+    open_legs: int | None = None  # rotanın yalnızca ilk bu kadar odası çalışılır, None: hepsi
     explore: float = 0.0  # denemelerin bu kadarı, modelin daha önce ulaştığı bir noktadan başlar
     chain: bool = False  # True: rotayı tek seferde oyna, False: her deneme tek oda
     reward: Reward = field(default_factory=Reward)
@@ -60,7 +61,7 @@ class CelesteEnv(gym.Env):
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
-        self.leg = 0 if self.cfg.chain else int(self.np_random.integers(len(self.cfg.route) - 1))
+        self.leg = 0 if self.cfg.chain else self._pick_leg()
         name = self.cfg.route[self.leg]
         pos = None
         reached = self._reached.setdefault(name, {})
@@ -71,12 +72,29 @@ class CelesteEnv(gym.Env):
             starts = self._starts[name]
             pos = starts[self.np_random.integers(len(starts))]
         room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, pos)
+        if self.from_start and name not in self._starts:
+            entry = self._entry(room)
+            if entry and abs(entry[0] - self.state.x) + abs(entry[1] - self.state.y) > TILE:
+                room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, entry)
         self._enter(room)
         if name not in self._starts and self.from_start:
             self._starts[name] = self._find_starts(room)
         self.last = np.zeros(5, dtype=np.int64)
         self.frames = self.room_frames = 0
         return self._obs(), {}
+
+    def open_legs(self, count: int) -> None:
+        self.cfg.open_legs = count
+
+    def _pick_leg(self) -> int:
+        """Rota adım adım açılıyorsa denemelerin yarısı en yeni odada, yarısı eskilerde geçer."""
+        legs = len(self.cfg.route) - 1
+        if self.cfg.open_legs is None:
+            return int(self.np_random.integers(legs))
+        newest = min(self.cfg.open_legs, legs) - 1
+        if newest == 0 or self.np_random.random() < 0.5:
+            return newest
+        return int(self.np_random.integers(newest))
 
     def step(self, action):
         cfg, rw = self.cfg, self.cfg.reward
@@ -162,6 +180,21 @@ class CelesteEnv(gym.Env):
         point = points[self.np_random.choice(len(points), p=weights / weights.sum())]
         point[2] += 1
         return point[0], point[1]
+
+    def _entry(self, room: c.Room) -> tuple[float, float] | None:
+        """Oyuncunun önceki odadan gelince doğacağı nokta: o odaya en yakın doğuş yeri."""
+        if self.leg == 0:
+            return None
+        prev = next((n for n in room.neighbors if n["name"] == self.cfg.route[self.leg - 1]), None)
+        if prev is None:
+            return None
+
+        def away(spawn):
+            dx = max(prev["x"] - spawn[0], 0, spawn[0] - prev["x"] - prev["w"])
+            dy = max(prev["y"] - spawn[1], 0, spawn[1] - prev["y"] - prev["h"])
+            return dx + dy
+
+        return min(room.spawns, key=away, default=None)
 
     def _find_starts(self, room: c.Room) -> list[tuple[float, float]]:
         """Oyunun seçtiği noktanın çevresinde, zemini olan boş başlangıçlar."""
