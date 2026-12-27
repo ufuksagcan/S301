@@ -16,6 +16,7 @@ public sealed class Runner {
     private const int Tile = 8;
     private const float Near = 160f;
     private const int ResetLimitMs = 60_000; // oda bu sürede hazır olmazsa hata
+    private const int ReloadLimit = 600; // hızlı açılış bu kadar karede bitmezse bölüm baştan yüklenir
     private const int ControlLimit = 600; // oda geçişi ve ara sahnede beklenecek en uzun süre
 
     private enum Phase { Idle, Resetting, Stepping }
@@ -26,6 +27,7 @@ public sealed class Runner {
     private AreaKey area;
     private string room;
     private Vector2? start;
+    private bool reloading;
     private KeyboardState keys;
     private readonly Stopwatch resetTime = new();
 
@@ -109,25 +111,62 @@ public sealed class Runner {
         // Oyuncunun kaydına yazılmasın diye oyunun ayrı "debug" kaydı kullanılır
         if (SaveData.Instance is not { DebugMode: true }) SaveData.InitializeDebugMode(loadExisting: false);
 
-        // Her deneme temiz bir oturumla başlar: toplanan çilek ve açılan kapı taşınmaz
-        Session session = new(key) { Level = name, FirstLevel = false, StartedFromBeginning = false };
-        session.RespawnPoint = data.Spawns.Count > 0 ? data.Spawns[0] : null;
-        if (Engine.Scene is Level { Completed: false } level && level.Session.Area == key) {
-            level.Session = session;
-            SaveData.Instance.StartSession(session);
-            level.Reload();
-        } else {
-            Engine.Scene = new LevelLoader(session, session.RespawnPoint);
-        }
+        reloading = Engine.Scene is Level { Completed: false, Transitioning: false } level && level.Session.Area == key;
+        Session session = NewSession(data);
+        if (reloading) Reload((Level) Engine.Scene, session);
+        else Engine.Scene = new LevelLoader(session, session.RespawnPoint);
+    }
+
+    /// <summary>Her deneme temiz bir oturumla başlar: toplanan çilek ve açılan kapı taşınmaz.</summary>
+    private Session NewSession(LevelData data) => new(area) {
+        Level = data.Name, FirstLevel = false, StartedFromBeginning = false,
+        RespawnPoint = data.Spawns.Count > 0 ? data.Spawns[0] : null,
+    };
+
+    /// <summary>
+    /// Level.Reload'un yaptığını, her çağrıda zorladığı bellek temizliği olmadan yapar.
+    /// Binlerce kısa denemede o temizlik zamanın büyük kısmını alıyor.
+    /// </summary>
+    private static void Reload(Level level, Session session) {
+        level.Session = session;
+        SaveData.Instance.StartSession(session);
+        Glitch.Value = 0f;
+#pragma warning disable CS0618 // Level.Reload da bunu sıfırlıyor
+        Engine.TimeRate = 1f;
+#pragma warning restore CS0618
+        Engine.FreezeTimer = 0f;
+        Distort.Anxiety = 0f;
+        Distort.GameRate = 1f;
+        level.ParticlesBG.Clear();
+        level.Particles.Clear();
+        level.ParticlesFG.Clear();
+        TrailManager.Clear();
+        level.UnloadLevel();
+        level.LoadLevel(Player.IntroTypes.Respawn);
+        if (level.Entities.FindFirst<WindController>() is { } wind) wind.SnapWind();
+        else level.Wind = Vector2.Zero;
     }
 
     private void AfterResetFrame() {
         waited++;
         if (resetTime.ElapsedMilliseconds > ResetLimitMs) {
-            Fail($"{room} odası açılamadı");
+            Fail($"{room} odası açılamadı. {Describe()}");
             return;
         }
-        if (waited < 2 || !InControl(out Level level, out Player player) || level.Session.Level != room) return;
+        if (Engine.Scene is Level && Engine.Scene.Tracker.GetEntity<Player>() is { Dead: false } spawning
+            && spawning.StateMachine.State == Player.StIntroRespawn) {
+            spawning.StateMachine.State = Player.StNormal; // doğuş animasyonunu bekleme
+            return;
+        }
+        if (waited < 2 || !InControl(out Level level, out Player player) || level.Session.Level != room) {
+            if (reloading && waited > ReloadLimit) {
+                Logger.Log(LogLevel.Warn, "S301Bridge", $"{room} hızlı açılamadı, bölüm baştan yükleniyor. {Describe()}");
+                reloading = false;
+                Session session = NewSession(AreaData.Get(area).Mode[(int) area.Mode].MapData.Get(room));
+                Engine.Scene = new LevelLoader(session, session.RespawnPoint);
+            }
+            return;
+        }
         if (start is { } pos) {
             player.Position = pos;
             player.Speed = Vector2.Zero;
@@ -158,6 +197,14 @@ public sealed class Runner {
         }
         phase = Phase.Idle;
         bridge.Send(StateMessage(level, player, dead));
+    }
+
+    private string Describe() {
+        if (Engine.Scene is not Level level) return $"Ekran: {Engine.Scene?.GetType().Name}";
+        Player p = level.Tracker.GetEntity<Player>();
+        return $"Oda: {level.Session.Level}, geçiş: {level.Transitioning}, duraklatıldı: {level.Paused}, "
+            + $"donuk: {level.Frozen}, konum istendi: {start}, "
+            + (p == null ? "oyuncu yok" : $"oyuncu: {p.Position}, durum {p.StateMachine.State}, öldü: {p.Dead}");
     }
 
     private void Fail(string message) {
