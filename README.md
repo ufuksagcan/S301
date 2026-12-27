@@ -49,6 +49,10 @@ python -m s301 train --route 1,2 --envs 8 --launch "...\Celeste\Celeste.exe" --o
 
 Steam açık olmalı. Her kopyaya ayrı bir kayıt klasörü (`runs/kayitlar`) verilir, yine de ilk denemeden önce `Celeste\Saves` klasörünü yedekle.
 
+### İleri noktalardan başlama
+
+Zor yerler daha sık çalışılsın diye denemelerin yarısı, modelin aynı eğitimde kendi ulaştığı bir noktadan başlar. Oranı `--explore` belirler, `0` kapatır. Günlükteki `bastan/` satırları yalnızca odanın başından başlayan denemeleri sayar. Gerçek başarı oradan okunur.
+
 ## Nasıl çalışıyor
 
 | Dosya | Görevi |
@@ -58,6 +62,7 @@ Steam açık olmalı. Her kopyaya ayrı bir kayıt klasörü (`runs/kayitlar`) v
 | `s301/navigation.py` | Çıkışa kalan yolu duvar ve dikenlerin çevresinden hesaplar |
 | `s301/env.py` | Gözlem, ödül ve deneme kuralları |
 | `s301/model.py` | Sinir ağı |
+| `s301/progress.py` | Baştan başlayan denemelerin sonucunu günlüğe yazar |
 | `s301/launch.py` | Oyun kopyalarını açar ve kapatır |
 | `s301/fake_game.py` | Oyunun yerine geçen deneme sunucusu |
 

@@ -32,6 +32,7 @@ class EnvConfig:
     frames_per_action: int = 4
     max_frames: int = 900  # oda başına
     start_jitter: int = 12  # başlangıcı en çok kaç piksel kaydıralım
+    explore: float = 0.0  # denemelerin bu kadarı, modelin daha önce ulaştığı bir noktadan başlar
     chain: bool = False  # True: rotayı tek seferde oyna, False: her deneme tek oda
     reward: Reward = field(default_factory=Reward)
 
@@ -54,18 +55,24 @@ class CelesteEnv(gym.Env):
         )
         self._fields: dict[tuple[str, str], np.ndarray] = {}
         self._starts: dict[str, list[tuple[float, float]]] = {}
+        # oda -> karo -> [x, y, buradan kaç kez başlandı]
+        self._reached: dict[str, dict[tuple[int, int], list]] = {}
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         self.leg = 0 if self.cfg.chain else int(self.np_random.integers(len(self.cfg.route) - 1))
         name = self.cfg.route[self.leg]
         pos = None
-        if name in self._starts:
+        reached = self._reached.setdefault(name, {})
+        self.from_start = not (reached and self.np_random.random() < self.cfg.explore)
+        if not self.from_start:
+            pos = self._pick_reached(list(reached.values()))
+        elif name in self._starts:
             starts = self._starts[name]
             pos = starts[self.np_random.integers(len(starts))]
         room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, pos)
         self._enter(room)
-        if name not in self._starts:
+        if name not in self._starts and self.from_start:
             self._starts[name] = self._find_starts(room)
         self.last = np.zeros(5, dtype=np.int64)
         self.frames = self.room_frames = 0
@@ -97,9 +104,14 @@ class CelesteEnv(gym.Env):
         else:
             self.dist = self._distance()
             reward += rw.tile * (before - self.dist)
+            if cfg.explore:
+                self._remember()
 
         truncated = not done and self.room_frames >= cfg.max_frames
-        info = {"is_success": success, "frames": self.frames, "room": self.cfg.route[self.leg], "dead": s.dead}
+        info = {
+            "is_success": success, "frames": self.frames, "room": self.cfg.route[self.leg],
+            "dead": s.dead, "from_start": self.from_start, "dist": self.dist,
+        }
         return self._obs(), float(reward), done, truncated, info
 
     def close(self):
@@ -129,6 +141,27 @@ class CelesteEnv(gym.Env):
         if not np.isfinite(d):
             d = near.min()
         return float(d) if np.isfinite(d) else self.dist
+
+    def _remember(self) -> None:
+        """Oyuncu sabit zeminde duruyorsa yerini ileride başlangıç olarak kullanmak üzere saklar."""
+        s = self.state
+        if not s.ground or s.st != 0:
+            return
+        x, y = round(s.x), round(s.y)
+        row = (y - self.room.y) // TILE
+        cols = {(x + e - self.room.x) // TILE for e in (-4, 3)}
+        h, w = self.solid.shape
+        # Hareketli zemin sayılmaz: oda yeniden açılınca orada olmayabilir
+        if not 0 <= row < h or min(cols) < 0 or max(cols) >= w or not all(self.solid[row, k] for k in cols):
+            return
+        self._reached[self.room.name].setdefault(self._cell(), [x, y, 0])
+
+    def _pick_reached(self, points: list[list]) -> tuple[float, float]:
+        """Az denenmiş noktaları daha sık seçer."""
+        weights = np.array([1 / np.sqrt(n + 1) for *_, n in points])
+        point = points[self.np_random.choice(len(points), p=weights / weights.sum())]
+        point[2] += 1
+        return point[0], point[1]
 
     def _find_starts(self, room: c.Room) -> list[tuple[float, float]]:
         """Oyunun seçtiği noktanın çevresinde, zemini olan boş başlangıçlar."""

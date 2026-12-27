@@ -29,7 +29,7 @@ def make_env(cfg: EnvConfig, fake: bool):
         from stable_baselines3.common.monitor import Monitor
 
         torch.set_num_threads(1)
-        return Monitor(open_env(cfg, fake), info_keywords=("is_success", "frames"))
+        return Monitor(open_env(cfg, fake), info_keywords=("is_success", "frames", "from_start"))
 
     return build
 
@@ -38,7 +38,7 @@ def config(args, index: int = 0) -> EnvConfig:
     return EnvConfig(
         route=args.route.split(","), area=args.area, mode=args.mode, port=args.port + index,
         frames_per_action=args.frames_per_action, max_frames=args.max_frames,
-        chain=getattr(args, "chain", False),
+        chain=getattr(args, "chain", False), explore=getattr(args, "explore", 0.0),
     )
 
 
@@ -90,13 +90,16 @@ def stay_awake() -> None:
 
 
 def train(args) -> None:
+    import torch
     from stable_baselines3 import PPO
     from stable_baselines3.common.callbacks import CheckpointCallback
     from stable_baselines3.common.vec_env import SubprocVecEnv
 
     from .model import Extractor
+    from .progress import Progress
 
     stay_awake()
+    torch.set_num_threads(args.threads)
     envs = SubprocVecEnv([make_env(config(args, i), args.fake) for i in range(args.envs)], start_method="spawn")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -110,7 +113,7 @@ def train(args) -> None:
         )
     saver = CheckpointCallback(max(100_000 // args.envs, 1), str(out), name_prefix="model")
     try:
-        model.learn(args.steps, callback=saver, reset_num_timesteps=not args.resume)
+        model.learn(args.steps, callback=[saver, Progress()], reset_num_timesteps=not args.resume)
     except KeyboardInterrupt:
         print("Durduruldu, model kaydediliyor")
     finally:
@@ -155,6 +158,9 @@ def main() -> None:
     p.add_argument("--resume", help="devam edilecek model dosyası")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", default="cpu")
+    p.add_argument("--threads", type=int, default=4, help="ağın hesabında kullanılacak işlemci sayısı")
+    p.add_argument("--explore", type=float, default=0.5,
+                   help="modelin daha önce ulaştığı bir noktadan başlayan denemelerin oranı")
 
     p = command("evaluate", evaluate, "modeli ölç")
     p.add_argument("model")

@@ -191,3 +191,30 @@ def test_copy_settings_keeps_keys_and_leaves_the_original(tmp_path):
     assert target.read_text(encoding="utf-8") == (
         "<Settings><Fullscreen>false</Fullscreen><VSync>false</VSync><Jump>C</Jump></Settings>")
     assert source.read_text(encoding="utf-8") == text
+
+
+def test_exploring_restarts_from_places_reached_before(port):
+    env = make(port, route=["2", "3"], start_jitter=0, explore=1.0)
+    env.reset(seed=0)
+    assert env.from_start  # ilk denemede hatırlanan yer yok
+    begin = env.state.x
+    for _ in range(4):
+        env.step([2, 0, 0, 0, 0])
+    env.reset()
+    assert not env.from_start
+    xs = set()
+    for _ in range(20):
+        env.reset()
+        assert env.state.ground and not env.state.dead
+        xs.add(env.state.x)
+    assert max(xs) > begin
+    env.close()
+
+
+def test_without_exploring_every_try_is_from_the_start(port):
+    env = make(port, route=["2", "3"], start_jitter=0)
+    for _ in range(3):
+        env.reset()
+        env.step([2, 0, 0, 0, 0])
+        assert env.from_start and not env._reached["2"]
+    env.close()
