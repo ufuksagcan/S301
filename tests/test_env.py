@@ -165,7 +165,7 @@ def free_ports():
 
 def test_launch_opens_and_closes_every_copy(tmp_path):
     port = free_ports()
-    with games([sys.executable, "-c", GAME], 2, port, tmp_path, timeout=30):
+    with games([sys.executable, "-c", GAME], 2, port, tmp_path, timeout=30, settle=0):
         for p in (port, port + 1):
             GameClient(p).close()
         with pytest.raises(GameError, match="zaten bir oyun açık"):

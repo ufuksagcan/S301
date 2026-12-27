@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+import sys
 import time
 from contextlib import nullcontext
 from pathlib import Path
@@ -81,6 +83,12 @@ def check(args) -> None:
     env.close()
 
 
+def stay_awake() -> None:
+    """Bu program çalıştığı sürece Windows'un uykuya geçmesini engeller, ayarları değiştirmez."""
+    if sys.platform == "win32":
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
+
+
 def train(args) -> None:
     from stable_baselines3 import PPO
     from stable_baselines3.common.callbacks import CheckpointCallback
@@ -88,6 +96,7 @@ def train(args) -> None:
 
     from .model import Extractor
 
+    stay_awake()
     envs = SubprocVecEnv([make_env(config(args, i), args.fake) for i in range(args.envs)], start_method="spawn")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

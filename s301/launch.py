@@ -16,7 +16,8 @@ COPY_SETTINGS = {"Fullscreen": "false", "WindowScale": "3", "VSync": "false", "M
 
 
 @contextmanager
-def games(command: list[str], count: int, first_port: int, save_root: Path, timeout: float = 180):
+def games(command: list[str], count: int, first_port: int, save_root: Path,
+          timeout: float = 180, settle: float = 15):
     """`command` programını `count` kez açar, hepsi bağlantı kabul edene kadar bekler.
 
     Her kopya kendi portunu dinler. Kopyalar birbirinin ve oyuncunun kayıtlarını bozmasın
@@ -47,6 +48,7 @@ def games(command: list[str], count: int, first_port: int, save_root: Path, time
                 if time.monotonic() > deadline:
                     raise GameError(f"{i + 1}. oyun kopyası {timeout:.0f} saniyede hazır olmadı.")
                 time.sleep(0.5)
+        time.sleep(settle)  # port, oyun haritaları yüklemeyi bitirmeden açılıyor
         yield
     finally:
         for proc in procs:
