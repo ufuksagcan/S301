@@ -6,6 +6,7 @@ using System.Linq;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using Monocle;
+using MonoMod.Utils;
 
 namespace Celeste.Mod.S301Bridge;
 
@@ -111,7 +112,9 @@ public sealed class Runner {
         // Oyuncunun kaydına yazılmasın diye oyunun ayrı "debug" kaydı kullanılır
         if (SaveData.Instance is not { DebugMode: true }) SaveData.InitializeDebugMode(loadExisting: false);
 
-        reloading = Engine.Scene is Level { Completed: false, Transitioning: false } level && level.Session.Area == key;
+        reloading = Engine.Scene is Level { Completed: false } level && level.Session.Area == key;
+        // Oyuncu geçiş başlarken öldüyse yarım kalan geçiş, olmayan oyuncuyu arayıp oyunu çökertir
+        if (Engine.Scene is Level { Transitioning: true } moving) new DynamicData(typeof(Level), moving).Set("transition", null);
         Session session = NewSession(data);
         if (reloading) Reload((Level) Engine.Scene, session);
         else Engine.Scene = new LevelLoader(session, session.RespawnPoint);
@@ -141,6 +144,9 @@ public sealed class Runner {
         level.Particles.Clear();
         level.ParticlesFG.Clear();
         TrailManager.Clear();
+        // Oyuncu önce çıkar: alanlar (Trigger) onun ayrıldığını görürken hâlâ sahnede olmalı
+        level.Tracker.GetEntity<Player>()?.RemoveSelf();
+        level.Entities.UpdateLists();
         level.UnloadLevel();
         level.LoadLevel(Player.IntroTypes.Respawn);
         if (level.Entities.FindFirst<WindController>() is { } wind) wind.SnapWind();

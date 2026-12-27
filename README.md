@@ -5,7 +5,7 @@ Celeste'yi deneme yanılmayla (pekiştirmeli öğrenme) öğrenen bir model. Ön
 ## Durum
 
 - Python tarafı (ortam, ödül, PPO eğitimi) çalışıyor ve uydurma bir deneme oyunuyla test edildi.
-- Celeste modu (`mod/`) gerçek oyunda çalışıyor. 8 kopya aynı anda, rastgele tuşlarla toplam normalin yaklaşık 373 katı hızda oynadı. Gerçek bir odayı bitiren model **henüz yok**.
+- Celeste modu (`mod/`) gerçek oyunda çalışıyor. 8 kopya aynı anda, rastgele tuşlarla toplam normalin yaklaşık 373 katı hızda oynadı. Sıfırdan eğitilen model 1. bölümün ilk odasını öğrendi, eğitimdeki son 100 denemesinin hepsini bitirdi. Sonraki odalar henüz çalışılmadı.
 
 ## Kurulum
 
@@ -60,6 +60,10 @@ Zor yerler daha sık çalışılsın diye denemelerin yarısı, modelin aynı e�
 ```powershell
 python -m s301 train --route 1,2,3 --unlock 0.7 --envs 8 --launch "...\Celeste\Celeste.exe" --out runs/bolum1
 ```
+
+1. bölümün (Forsaken City, A yüzü) rotası: `1,2,3,4,3b,5,6,6a,6b,6c,7,8,8b,9,9b,10a,11,12,12a,end`. `end` odasının sonu, yani bölümün bitişi henüz çalışılmıyor.
+
+`--launch` ile açılan oyunlardan biri çökerse eğitim hepsini yeniden açar ve kaldığı yerden sürer.
 
 Eğitim penceresini gizleme, küçült. Windows gizli pencerede çalışan eğitimi çok yavaşlatıyor.
 

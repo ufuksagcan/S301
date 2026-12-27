@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .client import BASE_PORT, FPS, GameError
+from .client import BASE_PORT, FPS, GameClient, GameError
 from .env import CelesteEnv, EnvConfig
 from .navigation import TILE, distance_field
 
@@ -87,7 +87,10 @@ def check(args) -> None:
 
 def rooms(args) -> None:
     """Rotanın ilk odasından başlayıp geçişleri izler. Hangi geçişin oynanabildiğini oyun bilir, bu liste bilmez."""
-    game = open_env(config(args), args.fake).game
+    if args.fake:
+        from .fake_game import serve
+        args.port = serve()
+    game = GameClient(args.port)
     queue, seen = [args.route.split(",")[0]], set()
     while queue:
         name = queue.pop(0)
@@ -124,7 +127,28 @@ def stay_awake() -> None:
 
 
 def train(args) -> None:
+    """Modeli eğitir. Oyunlardan biri çökerse hepsini yeniden açıp kaldığı yerden sürdürür."""
     import torch
+
+    stay_awake()
+    torch.set_num_threads(args.threads)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    args.first_step = None
+    crashes = 0
+    while True:
+        try:
+            with opened(args, args.envs):
+                learn(args, out)
+            return
+        except (GameError, EOFError, OSError) as e:
+            if not args.launch or crashes == args.restarts:
+                raise
+            crashes += 1
+            print(f"Oyunlardan biri kapandı ({e!r}), yeniden açılıyor ({crashes}/{args.restarts})", flush=True)
+
+
+def learn(args, out: Path) -> None:
     from stable_baselines3 import PPO
     from stable_baselines3.common.callbacks import CheckpointCallback
     from stable_baselines3.common.vec_env import SubprocVecEnv
@@ -132,28 +156,36 @@ def train(args) -> None:
     from .model import Extractor
     from .progress import Progress
 
-    stay_awake()
-    torch.set_num_threads(args.threads)
     envs = SubprocVecEnv([make_env(config(args, i), args.fake) for i in range(args.envs)], start_method="spawn")
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    if args.resume:
-        model = PPO.load(args.resume, env=envs, device=args.device)
-    else:
-        model = PPO(
-            "MultiInputPolicy", envs, n_steps=512, batch_size=512, n_epochs=5, learning_rate=3e-4,
-            gamma=0.995, ent_coef=0.01, seed=args.seed, device=args.device, verbose=1,
-            policy_kwargs={"features_extractor_class": Extractor, "net_arch": [128, 128]},
-        )
-    saver = CheckpointCallback(max(100_000 // args.envs, 1), str(out), name_prefix="model")
+    model = None
     try:
-        model.learn(args.steps, callback=[saver, Progress(args.route.split(","), args.unlock, args.legs)], reset_num_timesteps=not args.resume)
-    except KeyboardInterrupt:
-        print("Durduruldu, model kaydediliyor")
+        if args.resume:
+            model = PPO.load(args.resume, env=envs, device=args.device)
+        else:
+            model = PPO(
+                "MultiInputPolicy", envs, n_steps=512, batch_size=512, n_epochs=5, learning_rate=3e-4,
+                gamma=0.995, ent_coef=0.01, seed=args.seed, device=args.device, verbose=1,
+                policy_kwargs={"features_extractor_class": Extractor, "net_arch": [128, 128]},
+            )
+        if args.first_step is None:
+            args.first_step = model.num_timesteps
+        left = args.first_step + args.steps - model.num_timesteps
+        saver = CheckpointCallback(max(100_000 // args.envs, 1), str(out), name_prefix="model")
+        progress = Progress(args.route.split(","), args.unlock, args.legs)
+        try:
+            model.learn(left, callback=[saver, progress], reset_num_timesteps=not args.resume)
+        except KeyboardInterrupt:
+            print("Durduruldu, model kaydediliyor")
+        finally:
+            args.legs = progress.legs
     finally:
-        model.save(out / "son")
-        print(f"Kaydedildi: {out / 'son.zip'}")
-    envs.close()
+        if model:
+            model.save(out / "son")
+            args.resume = str(out / "son.zip")
+            print(f"Kaydedildi: {args.resume}", flush=True)
+        # Çökmüş bir ortam close() cevabı veremez
+        for process in envs.processes:
+            process.terminate()
 
 
 def evaluate(args) -> None:
@@ -189,6 +221,7 @@ def main() -> None:
     p.add_argument("--envs", type=int, default=1, help="aynı anda çalışan oyun kopyası")
     p.add_argument("--steps", type=int, default=1_000_000)
     p.add_argument("--out", default="runs/ilk")
+    p.add_argument("--restarts", type=int, default=20, help="--launch ile: oyun çökerse en çok kaç kez yeniden açılsın")
     p.add_argument("--resume", help="devam edilecek model dosyası")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", default="cpu")
@@ -208,8 +241,11 @@ def main() -> None:
 
     args = parser.parse_args()
     try:
-        with opened(args, getattr(args, "envs", 1)):
-            args.func(args)
+        if args.func is train:
+            train(args)
+        else:
+            with opened(args):
+                args.func(args)
     except GameError as e:
         raise SystemExit(f"Hata: {e}")
 

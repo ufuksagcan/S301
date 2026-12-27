@@ -1,5 +1,6 @@
 import socket
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -238,3 +239,33 @@ def test_later_rooms_start_at_the_spawn_near_the_previous_room(port):
     env.leg = 0
     assert env._entry(here) is None
     env.close()
+
+
+CRASHING_GAME = """
+import os, sys, threading, time
+from pathlib import Path
+from s301.fake_game import serve
+serve(int(os.environ['S301_PORT']))
+mark = Path(sys.argv[1])
+if mark.exists():
+    time.sleep(120)
+mark.touch()
+time.sleep(12)
+os._exit(1)
+"""
+
+
+def test_training_survives_a_game_crash(tmp_path, monkeypatch, capsys):
+    from s301 import __main__ as cli, launch
+    script = tmp_path / "game.py"
+    script.write_text(CRASHING_GAME, encoding="utf-8")
+    command = [sys.executable, str(script), str(tmp_path / "coktu")]
+    real = launch.games
+    monkeypatch.setattr(launch, "games", lambda _, *a: real(command, *a, settle=0))
+    monkeypatch.setenv("PYTHONPATH", str(Path(cli.__file__).parents[1]))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["s301", "train", "--launch", "x", "--port", str(free_ports()), "--steps", "20000",
+                                      "--out", "cikti", "--threads", "2"])
+    cli.main()
+    text = capsys.readouterr().out
+    assert "yeniden açılıyor (1/20)" in text and text.count("Kaydedildi") == 2
