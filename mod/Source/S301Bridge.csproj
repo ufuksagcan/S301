@@ -22,6 +22,6 @@
   </Target>
 
   <Target Name="CopyFiles" AfterTargets="Build">
-    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll" DestinationFolder="..\bin" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="..\bin" />
   </Target>
 </Project>

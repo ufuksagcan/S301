@@ -13,16 +13,21 @@ from .client import BASE_PORT, FPS, GameError
 from .env import CelesteEnv, EnvConfig
 
 
+def open_env(cfg: EnvConfig, fake: bool) -> CelesteEnv:
+    if fake:
+        from .fake_game import serve
+        cfg.port = serve()
+    return CelesteEnv(cfg)
+
+
 def make_env(cfg: EnvConfig, fake: bool):
+    """Eğitim süreçlerinin açacağı ortamı kuran fonksiyonu döner."""
     def build():
         import torch
         from stable_baselines3.common.monitor import Monitor
 
         torch.set_num_threads(1)
-        if fake:
-            from .fake_game import serve
-            cfg.port = serve()
-        return Monitor(CelesteEnv(cfg), info_keywords=("is_success", "frames"))
+        return Monitor(open_env(cfg, fake), info_keywords=("is_success", "frames"))
 
     return build
 
@@ -65,7 +70,7 @@ def opened(args, count: int = 1):
 
 def check(args) -> None:
     """Bağlantıyı rastgele tuşlarla dener ve oyunun hızını ölçer."""
-    env = make_env(config(args), args.fake)()
+    env = open_env(config(args), args.fake)
     env.action_space.seed(0)
     start = time.perf_counter()
     results = play(env, lambda _: env.action_space.sample(), args.episodes)
@@ -108,7 +113,7 @@ def train(args) -> None:
 def evaluate(args) -> None:
     from stable_baselines3 import PPO
 
-    env = make_env(config(args), args.fake)()
+    env = open_env(config(args), args.fake)
     model = PPO.load(args.model, device="cpu")
     print(report(play(env, lambda o: model.predict(o, deterministic=True)[0], args.episodes)))
     env.close()

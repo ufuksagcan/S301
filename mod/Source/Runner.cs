@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using Microsoft.Xna.Framework;
@@ -14,7 +15,7 @@ public sealed class Runner {
     private const int Solid = 0, Hazard = 1, OneWay = 2, Other = 3;
     private const int Tile = 8;
     private const float Near = 160f;
-    private const int ResetLimit = 1200; // oda bu kadar karede hazır olmazsa hata
+    private const int ResetLimitMs = 60_000; // oda bu sürede hazır olmazsa hata
     private const int ControlLimit = 600; // oda geçişi ve ara sahnede beklenecek en uzun süre
 
     private enum Phase { Idle, Resetting, Stepping }
@@ -26,6 +27,7 @@ public sealed class Runner {
     private string room;
     private Vector2? start;
     private KeyboardState keys;
+    private readonly Stopwatch resetTime = new();
 
     public Runner(Bridge bridge) => this.bridge = bridge;
 
@@ -102,12 +104,17 @@ public sealed class Runner {
         start = pos;
         bits = done = waited = 0;
         phase = Phase.Resetting;
+        resetTime.Restart();
+
+        // Oyuncunun kaydına yazılmasın diye oyunun ayrı "debug" kaydı kullanılır
+        if (SaveData.Instance is not { DebugMode: true }) SaveData.InitializeDebugMode(loadExisting: false);
 
         // Her deneme temiz bir oturumla başlar: toplanan çilek ve açılan kapı taşınmaz
         Session session = new(key) { Level = name, FirstLevel = false, StartedFromBeginning = false };
         session.RespawnPoint = data.Spawns.Count > 0 ? data.Spawns[0] : null;
         if (Engine.Scene is Level { Completed: false } level && level.Session.Area == key) {
             level.Session = session;
+            SaveData.Instance.StartSession(session);
             level.Reload();
         } else {
             Engine.Scene = new LevelLoader(session, session.RespawnPoint);
@@ -115,7 +122,8 @@ public sealed class Runner {
     }
 
     private void AfterResetFrame() {
-        if (++waited > ResetLimit) {
+        waited++;
+        if (resetTime.ElapsedMilliseconds > ResetLimitMs) {
             Fail($"{room} odası açılamadı");
             return;
         }

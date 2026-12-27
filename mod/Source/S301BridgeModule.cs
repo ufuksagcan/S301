@@ -41,13 +41,13 @@ public class S301BridgeModule : EverestModule {
             orig(self, time);
             return;
         }
-        self.InactiveSleepTime = TimeSpan.Zero; // pencere arkadayken yavaşlamasın
         Stopwatch watch = Stopwatch.StartNew();
         do {
             if (!runner.BeforeFrame(WaitMs)) return; // komut yok, oyun olduğu yerde bekler
             orig(self, Frame);
             runner.AfterFrame();
         } while (bridge.Connected && watch.ElapsedMilliseconds < DrawEveryMs);
+        self.ResetElapsedTime(); // oyun geciken kareleri çizmeden telafi etmeye çalışmasın
     }
 
     private void OnInput(On.Monocle.MInput.orig_UpdateVirtualInputs orig) {

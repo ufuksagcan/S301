@@ -5,7 +5,7 @@ Celeste'yi deneme yanılmayla (pekiştirmeli öğrenme) öğrenen bir model. Ön
 ## Durum
 
 - Python tarafı (ortam, ödül, PPO eğitimi) çalışıyor ve uydurma bir deneme oyunuyla test edildi.
-- Celeste modu (`mod/`) yazıldı ama **gerçek oyunda henüz denenmedi**.
+- Celeste modu (`mod/`) gerçek oyun dosyalarına göre derleniyor ama **oyunda henüz denenmedi**.
 
 ## Kurulum
 
