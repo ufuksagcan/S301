@@ -1,0 +1,113 @@
+"""Oyunun içindeki S301Bridge moduyla konuşan istemci.
+
+Protokol satır tabanlıdır. Python komut gönderir, oyun cevap verene kadar bekler:
+
+    RESET <bölüm> <taraf> <oda> <x|-> <y|->   -> room satırı, ardından state satırı
+    STEP <tuşlar> <kare>                       -> state satırı
+    ROOM                                       -> room satırı
+
+Cevaplar JSON'dur. Konumlar piksel, hızlar piksel/saniyedir.
+"""
+
+from __future__ import annotations
+
+import json
+import socket
+from dataclasses import dataclass
+
+PROTOCOL = 1
+BASE_PORT = 33010
+FPS = 60
+
+LEFT, RIGHT, UP, DOWN, JUMP, DASH, GRAB = (1 << i for i in range(7))
+
+# state/room mesajlarındaki dikdörtgenlerin türleri
+SOLID, HAZARD, JUMPTHRU, OTHER = range(4)
+
+
+class GameError(RuntimeError):
+    """Oyun komutu yerine getiremedi."""
+
+
+@dataclass
+class Room:
+    name: str
+    x: int
+    y: int
+    w: int
+    h: int
+    tiles: list[str]
+    spawns: list[tuple[float, float]]
+    neighbors: list[dict]
+    entities: list[list[float]]
+
+
+@dataclass
+class State:
+    room: str
+    x: float
+    y: float
+    vx: float
+    vy: float
+    stamina: float
+    dashes: int
+    ground: bool
+    facing: int
+    st: int
+    dead: bool
+    completed: bool
+    frames: int
+    entities: list[list[float]]
+
+
+class GameClient:
+    def __init__(self, port: int = BASE_PORT, timeout: float = 60.0):
+        try:
+            self._sock = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+        except OSError as e:
+            raise GameError(
+                f"{port} portunda oyun bulunamadı. Celeste açık mı, S301Bridge modu yüklü mü?"
+            ) from e
+        self._sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self._file = self._sock.makefile("r", encoding="utf-8", newline="\n")
+        hello = self._read("hello")
+        if hello["protocol"] != PROTOCOL:
+            raise GameError(f"Mod protokolü {hello['protocol']}, beklenen {PROTOCOL}. Modu yeniden derle.")
+
+    def reset(self, area: int, mode: int, room: str, pos: tuple[float, float] | None = None) -> tuple[Room, State]:
+        x, y = (f"{pos[0]:.3f}", f"{pos[1]:.3f}") if pos else ("-", "-")
+        self._send(f"RESET {area} {mode} {room} {x} {y}")
+        return self._room(), self._state()
+
+    def step(self, buttons: int, frames: int) -> State:
+        self._send(f"STEP {buttons} {frames}")
+        return self._state()
+
+    def room(self) -> Room:
+        self._send("ROOM")
+        return self._room()
+
+    def close(self) -> None:
+        self._file.close()
+        self._sock.close()
+
+    def _send(self, line: str) -> None:
+        self._sock.sendall(line.encode() + b"\n")
+
+    def _read(self, kind: str) -> dict:
+        line = self._file.readline()
+        if not line:
+            raise GameError("Oyun bağlantıyı kapattı.")
+        msg = json.loads(line)
+        got = msg.pop("type")
+        if got == "error":
+            raise GameError(msg["message"])
+        if got != kind:
+            raise GameError(f"Beklenmeyen cevap: {got}, beklenen {kind}")
+        return msg
+
+    def _room(self) -> Room:
+        return Room(**self._read("room"))
+
+    def _state(self) -> State:
+        return State(**self._read("state"))

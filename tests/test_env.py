@@ -1,0 +1,183 @@
+import socket
+import sys
+
+import numpy as np
+import pytest
+from gymnasium.utils.env_checker import check_env
+
+from s301 import client as c
+from s301.client import GameClient, GameError, Room
+from s301.env import CelesteEnv, EnvConfig, buttons
+from s301.fake_game import serve
+from s301.launch import games
+from s301.navigation import distance_field
+
+
+@pytest.fixture(scope="module")
+def port():
+    return serve()
+
+
+def make(port, **kw):
+    return CelesteEnv(EnvConfig(port=port, **kw))
+
+
+def room(tiles, neighbors, entities=()):
+    return Room("a", 0, 0, len(tiles[0]) * 8, len(tiles) * 8, tiles, [], neighbors, list(entities))
+
+
+RIGHT_ROOM = {"name": "b", "x": 24, "y": 0, "w": 24, "h": 24}
+
+
+def test_distance_goes_around_walls():
+    d = distance_field(room(["000", "110", "000"], [RIGHT_ROOM]), "b")
+    assert d[0].tolist() == [2, 1, 0]
+    assert d[2].tolist() == [2, 1, 0]
+    assert np.isinf(d[1, 0])
+
+
+def test_distance_treats_hazards_as_walls():
+    spike = [c.HAZARD, 16, 4, 8, 4]
+    d = distance_field(room(["000", "000", "110"], [RIGHT_ROOM], [spike]), "b")
+    assert np.isinf(d[0, 2])
+    assert d[0, 1] == 2
+
+
+def test_distance_needs_a_neighbor():
+    with pytest.raises(ValueError, match="komşusu yok"):
+        distance_field(room(["000"], []), "b")
+
+
+def test_buttons():
+    assert buttons([2, 1, 1, 0, 1]) == c.RIGHT | c.UP | c.JUMP | c.GRAB
+    assert buttons([0, 0, 0, 0, 0]) == 0
+
+
+def test_env_follows_gymnasium_rules(port):
+    env = make(port)
+    check_env(env, skip_render_check=True)
+    env.close()
+
+
+def test_same_seed_same_result(port):
+    def run():
+        env = make(port)
+        env.reset(seed=3)
+        env.reset(seed=3)
+        out = [env.step([2, 0, i % 2, 0, 0])[1] for i in range(20)]
+        env.close()
+        return out
+
+    assert run() == run()
+
+
+def test_walking_right_earns_progress_and_spikes_kill(port):
+    env = make(port, start_jitter=0)
+    env.reset(seed=0)
+    _, reward, *_ = env.step([0, 0, 0, 0, 0])
+    assert reward == pytest.approx(4 * env.cfg.reward.frame)
+    total, done = 0.0, False
+    while not done:
+        _, reward, done, truncated, info = env.step([2, 0, 0, 0, 0])
+        total += reward
+        assert not truncated
+    assert info["dead"] and not info["is_success"]
+    assert total > env.cfg.reward.death
+    env.close()
+
+
+def finish(env):
+    """2. odadaki boşluğun üstünden zıplayıp atılır."""
+    done = False
+    while not done:
+        x = env.state.x - env.room.x
+        jump = env.room.name == "2" and x > 52
+        obs, reward, done, truncated, info = env.step([2, 0, int(jump), int(x > 72), 0])
+        assert not truncated
+    return reward, info
+
+
+def test_reaching_the_next_room_is_success(port):
+    env = make(port, route=["2", "3"], start_jitter=0)
+    env.reset(seed=0)
+    reward, info = finish(env)
+    assert info["is_success"]
+    assert reward > env.cfg.reward.finish * 0.9
+    env.close()
+
+
+def test_time_limit(port):
+    env = make(port, max_frames=40)
+    env.reset(seed=0)
+    ends = [env.step([0, 0, 0, 0, 0])[2:4] for _ in range(10)]
+    assert ends[-1] == (False, True)
+    assert not any(t for _, t in ends[:-1])
+    env.close()
+
+
+def test_starts_are_varied_and_safe(port):
+    env = make(port)
+    env.reset(seed=0)
+    seen = set()
+    for _ in range(30):
+        env.reset()
+        assert env.state.ground and not env.state.dead
+        seen.add(env.state.x)
+    assert len(seen) > 5
+    env.close()
+
+
+def test_game_errors_reach_python(port):
+    game = GameClient(port)
+    with pytest.raises(GameError, match="oda yok"):
+        game.reset(1, 0, "yok")
+    game.close()
+
+
+def test_missing_game_is_explained():
+    with pytest.raises(GameError, match="Celeste açık mı"):
+        GameClient(1)
+
+
+def test_chain_plays_the_whole_route(port):
+    env = make(port, route=["1", "2", "3"], chain=True)
+    env._starts["1"] = [(300, 80)]  # 1. odanın çıkışının hemen önü
+    env.reset(seed=0)
+    reward, info = finish(env)
+    assert info["is_success"] and info["room"] == "2"
+    env.close()
+
+
+GAME = "import os, time; from s301.fake_game import serve; serve(int(os.environ['S301_PORT'])); time.sleep(60)"
+
+
+def free_ports():
+    """Yan yana iki boş port."""
+    while True:
+        with socket.create_server(("127.0.0.1", 0)) as a:
+            port = a.getsockname()[1]
+            try:
+                socket.create_server(("127.0.0.1", port + 1)).close()
+                return port
+            except OSError:
+                continue
+
+
+def test_launch_opens_and_closes_every_copy(tmp_path):
+    port = free_ports()
+    with games([sys.executable, "-c", GAME], 2, port, tmp_path, timeout=30):
+        for p in (port, port + 1):
+            GameClient(p).close()
+        with pytest.raises(GameError, match="zaten bir oyun açık"):
+            with games([sys.executable, "-c", GAME], 1, port, tmp_path):
+                pass
+        GameClient(port).close()  # reddedilen açılış çalışan oyunu kapatmamalı
+    assert sorted(d.name for d in tmp_path.iterdir()) == ["oyun0", "oyun1"]
+    with pytest.raises(GameError):
+        GameClient(port)
+
+
+def test_launch_reports_a_crash(tmp_path):
+    with pytest.raises(GameError, match="kapandı"):
+        with games([sys.executable, "-c", "raise SystemExit(3)"], 1, free_ports(), tmp_path, timeout=30):
+            pass

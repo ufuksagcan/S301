@@ -1,0 +1,159 @@
+"""Komut satırı: python -m s301 {check,train,evaluate}"""
+
+from __future__ import annotations
+
+import argparse
+import time
+from contextlib import nullcontext
+from pathlib import Path
+
+import numpy as np
+
+from .client import BASE_PORT, FPS, GameError
+from .env import CelesteEnv, EnvConfig
+
+
+def make_env(cfg: EnvConfig, fake: bool):
+    def build():
+        import torch
+        from stable_baselines3.common.monitor import Monitor
+
+        torch.set_num_threads(1)
+        if fake:
+            from .fake_game import serve
+            cfg.port = serve()
+        return Monitor(CelesteEnv(cfg), info_keywords=("is_success", "frames"))
+
+    return build
+
+
+def config(args, index: int = 0) -> EnvConfig:
+    return EnvConfig(
+        route=args.route.split(","), area=args.area, mode=args.mode, port=args.port + index,
+        frames_per_action=args.frames_per_action, max_frames=args.max_frames,
+        chain=getattr(args, "chain", False),
+    )
+
+
+def play(env, choose, episodes: int) -> list[dict]:
+    results = []
+    for i in range(episodes):
+        obs, _ = env.reset(seed=i)
+        done = False
+        while not done:
+            obs, _, terminated, truncated, info = env.step(choose(obs))
+            done = terminated or truncated
+        results.append(info)
+    return results
+
+
+def report(results: list[dict]) -> str:
+    wins = [r["frames"] for r in results if r["is_success"]]
+    text = f"{len(results)} denemenin {len(wins)} tanesi bitti (%{100 * len(wins) / len(results):.0f})"
+    if wins:
+        text += f", ortanca süre {np.median(wins) / FPS:.2f} sn, en iyi {min(wins) / FPS:.2f} sn"
+    return text
+
+
+def opened(args, count: int = 1):
+    """--launch verildiyse oyunu açar, verilmediyse açık oyunu kullanır."""
+    if not args.launch:
+        return nullcontext()
+    from .launch import games
+    return games([args.launch], count, args.port, Path("runs/kayitlar"))
+
+
+def check(args) -> None:
+    """Bağlantıyı rastgele tuşlarla dener ve oyunun hızını ölçer."""
+    env = make_env(config(args), args.fake)()
+    env.action_space.seed(0)
+    start = time.perf_counter()
+    results = play(env, lambda _: env.action_space.sample(), args.episodes)
+    took = time.perf_counter() - start
+    frames = sum(r["frames"] for r in results)
+    print(report(results))
+    print(f"{frames} kare, {took:.1f} sn. Hız: normalin {frames / FPS / took:.1f} katı")
+    env.close()
+
+
+def train(args) -> None:
+    from stable_baselines3 import PPO
+    from stable_baselines3.common.callbacks import CheckpointCallback
+    from stable_baselines3.common.vec_env import SubprocVecEnv
+
+    from .model import Extractor
+
+    envs = SubprocVecEnv([make_env(config(args, i), args.fake) for i in range(args.envs)], start_method="spawn")
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    if args.resume:
+        model = PPO.load(args.resume, env=envs, device=args.device)
+    else:
+        model = PPO(
+            "MultiInputPolicy", envs, n_steps=512, batch_size=512, n_epochs=5, learning_rate=3e-4,
+            gamma=0.995, ent_coef=0.01, seed=args.seed, device=args.device, verbose=1,
+            policy_kwargs={"features_extractor_class": Extractor, "net_arch": [128, 128]},
+        )
+    saver = CheckpointCallback(max(100_000 // args.envs, 1), str(out), name_prefix="model")
+    try:
+        model.learn(args.steps, callback=saver, reset_num_timesteps=not args.resume)
+    except KeyboardInterrupt:
+        print("Durduruldu, model kaydediliyor")
+    finally:
+        model.save(out / "son")
+        print(f"Kaydedildi: {out / 'son.zip'}")
+    envs.close()
+
+
+def evaluate(args) -> None:
+    from stable_baselines3 import PPO
+
+    env = make_env(config(args), args.fake)()
+    model = PPO.load(args.model, device="cpu")
+    print(report(play(env, lambda o: model.predict(o, deterministic=True)[0], args.episodes)))
+    env.close()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="python -m s301")
+    sub = parser.add_subparsers(required=True)
+
+    def command(name, func, help):
+        p = sub.add_parser(name, help=help)
+        p.set_defaults(func=func)
+        p.add_argument("--fake", action="store_true", help="Celeste yerine deneme oyununu kullan")
+        p.add_argument("--route", default="1,2", help="virgülle ayrılmış oda adları")
+        p.add_argument("--area", type=int, default=1, help="bölüm numarası (1 = Forsaken City)")
+        p.add_argument("--mode", type=int, default=0, help="0 = A, 1 = B, 2 = C yüzü")
+        p.add_argument("--launch", metavar="CELESTE_EXE", help="oyunu bu dosyadan aç, bitince kapat")
+        p.add_argument("--port", type=int, default=BASE_PORT, help="ilk oyun kopyasının portu")
+        p.add_argument("--frames-per-action", type=int, default=4)
+        p.add_argument("--max-frames", type=int, default=900)
+        return p
+
+    p = command("check", check, "bağlantıyı dene, hızı ölç")
+    p.add_argument("--episodes", type=int, default=1000)
+
+    p = command("train", train, "modeli eğit")
+    p.add_argument("--envs", type=int, default=1, help="aynı anda çalışan oyun kopyası")
+    p.add_argument("--steps", type=int, default=1_000_000)
+    p.add_argument("--out", default="runs/ilk")
+    p.add_argument("--resume", help="devam edilecek model dosyası")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--device", default="cpu")
+
+    p = command("evaluate", evaluate, "modeli ölç")
+    p.add_argument("model")
+    p.add_argument("--episodes", type=int, default=100)
+    p.add_argument("--chain", action="store_true", help="rotayı tek seferde oyna")
+
+    args = parser.parse_args()
+    try:
+        with opened(args, getattr(args, "envs", 1)):
+            args.func(args)
+    except GameError as e:
+        raise SystemExit(f"Hata: {e}")
+
+
+if __name__ == "__main__":
+    main()

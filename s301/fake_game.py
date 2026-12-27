@@ -1,0 +1,270 @@
+"""Celeste'nin yerine geçen küçük deneme oyunu.
+
+Gerçek modla aynı protokolü konuşur, böylece eğitim kodu oyun kurulu olmadan denenebilir.
+Fizik yalnızca kabaca benzer ve odalar uydurmadır: burada eğitilen model Celeste oynayamaz.
+"""
+
+from __future__ import annotations
+
+import json
+import socket
+import threading
+
+from . import client as c
+
+DT = 1 / c.FPS
+W, H = 8, 11
+MAX_DIST = 160  # bu uzaklıktan ötedeki nesneler state mesajına girmez
+
+# '#' katı, '^' diken, 'S' başlangıç
+ROOMS = {
+    "1": """
+########################################
+#......................................#
+#......................................#
+#......................................#
+#......................................#
+#......................................#
+#......................................#
+#.......................................
+#.......................................
+#.......................................
+#...............................########
+#...............................########
+#...............................########
+#.........................##############
+#.........................##############
+#...............#####.....##############
+#...............#####.....##############
+#..S............#####.....##############
+##########..#########.....##############
+##########..#########.....##############
+##########^^#########^^^^^##############
+########################################
+########################################
+""",
+    "2": """
+########################################
+#......................................#
+#......................................#
+#......................................#
+#......................................#
+#......................................#
+#......................................#
+........................................
+........................................
+.S......................................
+########....############################
+########....############################
+########....############################
+########^^^^############################
+########################################
+########################################
+########################################
+########################################
+########################################
+########################################
+########################################
+########################################
+########################################
+""",
+    "3": "\n".join(["." * 40] * 9 + [".S" + "." * 38] + ["#" * 40] * 13),
+}
+
+
+class FakeRoom:
+    def __init__(self, index: int, name: str, text: str):
+        rows = text.strip("\n").split("\n")
+        self.name = name
+        self.x, self.y = index * 320, 0
+        self.w, self.h = len(rows[0]) * 8, len(rows) * 8
+        self.tiles = ["".join("1" if ch == "#" else "0" for ch in row) for row in rows]
+        self.spikes = [
+            [c.HAZARD, self.x + k * 8, r * 8 + 4, 8, 4]
+            for r, row in enumerate(rows) for k, ch in enumerate(row) if ch == "^"
+        ]
+        r, k = next((r, row.index("S")) for r, row in enumerate(rows) if "S" in row)
+        self.spawn = (self.x + k * 8 + 4, (r + 1) * 8)
+
+    def solid(self, x: float, y: float) -> bool:
+        """Sol üst köşesi (x, y) olan oyuncu duvara giriyor mu?"""
+        c0, c1 = int((x - self.x) // 8), int((x + W - 0.001 - self.x) // 8)
+        r0, r1 = int(y // 8), int((y + H - 0.001) // 8)
+        for r in range(max(r0, 0), min(r1, len(self.tiles) - 1) + 1):
+            for k in range(max(c0, 0), min(c1, len(self.tiles[0]) - 1) + 1):
+                if self.tiles[r][k] == "1":
+                    return True
+        return False
+
+
+def approach(v: float, target: float, step: float) -> float:
+    return min(v + step, target) if v < target else max(v - step, target)
+
+
+class FakeGame:
+    def __init__(self):
+        self.rooms = {n: FakeRoom(i, n, t) for i, (n, t) in enumerate(ROOMS.items())}
+
+    def reset(self, room: str, pos=None) -> None:
+        if room not in self.rooms:
+            raise ValueError(f"oda yok: {room}")
+        self.room = self.rooms[room]
+        x, y = pos or self.room.spawn
+        self.x, self.y = x - W / 2, y - H  # sol üst köşe
+        self.vx = self.vy = 0.0
+        self.stamina, self.dashes, self.facing = 110.0, 1, 1
+        self.ground, self.dead = True, False
+        self.dash_time = self.var_jump = self.grace = 0.0
+        self.prev = 0
+        self.st = 0
+
+    def frame(self, b: int) -> None:
+        pressed, self.prev = b & ~self.prev, b
+        mx = bool(b & c.RIGHT) - bool(b & c.LEFT)
+        my = bool(b & c.DOWN) - bool(b & c.UP)
+        room = self.room
+        self.ground = self.vy >= 0 and room.solid(self.x, self.y + 1)
+        if self.ground:
+            self.grace, self.stamina = 0.1, 110.0
+            if self.dash_time <= 0:
+                self.dashes = 1
+        else:
+            self.grace -= DT
+        if mx:
+            self.facing = mx
+
+        if pressed & c.DASH and self.dashes:
+            self.dashes -= 1
+            dx, dy = (mx, my) if mx or my else (self.facing, 0)
+            n = (dx * dx + dy * dy) ** 0.5
+            self.vx, self.vy = 240 * dx / n, 240 * dy / n
+            self.dash_time, self.var_jump = 0.15, 0.0
+
+        wall = next((d for d in (1, -1) if room.solid(self.x + 2 * d, self.y)), 0)
+        if self.dash_time > 0:
+            self.st = 2
+            self.dash_time -= DT
+            if self.dash_time <= 0:
+                self.vx, self.vy = self.vx * 2 / 3, min(self.vy, self.vy * 2 / 3)
+        elif b & c.GRAB and wall and self.stamina > 0 and self.var_jump <= 0:
+            self.st = 1
+            self.vx = 0.0
+            self.vy = approach(self.vy, (-45, 0, 80)[my + 1], 900 * DT)
+            self.stamina -= DT * (45.45 if my < 0 else 10 if my == 0 else 0)
+        else:
+            self.st = 0
+            self.vx = approach(self.vx, 90 * mx, (1000 if self.ground else 650) * DT)
+            half = abs(self.vy) < 40 and b & c.JUMP
+            self.vy = approach(self.vy, 160, 900 * DT * (0.5 if half else 1))
+
+        if pressed & c.JUMP and self.dash_time <= 0:
+            if self.grace > 0:
+                self.vx += 40 * mx
+                self.vy, self.var_jump, self.grace = -105.0, 0.2, 0.0
+            elif wall:
+                self.vx, self.vy, self.var_jump = -130.0 * wall, -105.0, 0.2
+        elif self.var_jump > 0:
+            if b & c.JUMP:
+                self.vy = min(self.vy, -105.0)
+                self.var_jump -= DT
+            else:
+                self.var_jump = 0.0
+
+        self._move()
+
+    def _move(self) -> None:
+        room = self.room
+        for axis in (0, 1):
+            left = (self.vx, self.vy)[axis] * DT
+            while left:
+                step = max(-1.0, min(1.0, left))
+                nx, ny = self.x + step * (axis == 0), self.y + step * (axis == 1)
+                if room.solid(nx, ny):
+                    # bir pikselden kısa boşluğu kapat
+                    if axis == 0:
+                        self.x, self.vx = float(round(self.x)), 0.0
+                    else:
+                        self.y, self.vy = float(round(self.y)), 0.0
+                    break
+                self.x, self.y = nx, ny
+                left -= step
+        for _, sx, sy, sw, sh in room.spikes:
+            if self.vy >= 0 and self.x < sx + sw and sx < self.x + W and self.y < sy + sh and sy < self.y + H:
+                self.dead = True
+        if self.y > room.h:
+            self.dead = True
+        mid = self.x + W / 2
+        if not room.x <= mid < room.x + room.w:
+            new = next((r for r in self.rooms.values() if r.x <= mid < r.x + r.w), None)
+            if new:
+                self.room = new
+            else:
+                self.x = min(max(self.x, room.x), room.x + room.w - W)
+                self.vx = 0.0
+
+    def room_msg(self) -> dict:
+        r = self.room
+        near = [n for n in self.rooms.values() if n.x + n.w == r.x or r.x + r.w == n.x]
+        return {
+            "type": "room", "name": r.name, "x": r.x, "y": r.y, "w": r.w, "h": r.h, "tiles": r.tiles,
+            "spawns": [r.spawn], "entities": r.spikes,
+            "neighbors": [{"name": n.name, "x": n.x, "y": n.y, "w": n.w, "h": n.h} for n in near],
+        }
+
+    def state_msg(self, frames: int) -> dict:
+        x, y = self.x + W / 2, self.y + H
+        near = [e for e in self.room.spikes if abs(e[1] - x) < MAX_DIST and abs(e[2] - y) < MAX_DIST]
+        return {
+            "type": "state", "room": self.room.name, "x": x, "y": y, "vx": self.vx, "vy": self.vy,
+            "stamina": self.stamina, "dashes": self.dashes, "ground": self.ground, "facing": self.facing,
+            "st": self.st, "dead": self.dead, "completed": False, "frames": frames, "entities": near,
+        }
+
+    def handle(self, line: str) -> list[dict]:
+        cmd, *args = line.split()
+        if cmd == "RESET":
+            _, _, room, x, y = args
+            self.reset(room, None if x == "-" else (float(x), float(y)))
+            return [self.room_msg(), self.state_msg(0)]
+        if cmd == "STEP":
+            bits, frames = int(args[0]), int(args[1])
+            start, done = self.room, 0
+            while done < frames and not self.dead and self.room is start:
+                self.frame(bits)
+                done += 1
+            return [self.state_msg(done)]
+        if cmd == "ROOM":
+            return [self.room_msg()]
+        raise ValueError(f"bilinmeyen komut: {cmd}")
+
+
+def serve(port: int = 0) -> int:
+    """Oyunu arka planda başlatır, dinlediği portu döndürür."""
+    listener = socket.create_server(("127.0.0.1", port))
+
+    def run():
+        while True:
+            conn, _ = listener.accept()
+            threading.Thread(target=_talk, args=(conn,), daemon=True).start()
+
+    threading.Thread(target=run, daemon=True).start()
+    return listener.getsockname()[1]
+
+
+def _talk(conn: socket.socket) -> None:
+    conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    game = FakeGame()
+
+    def send(msgs):
+        conn.sendall("".join(json.dumps(m) + "\n" for m in msgs).encode())
+
+    with conn, conn.makefile("r", encoding="utf-8") as lines:
+        send([{"type": "hello", "protocol": c.PROTOCOL}])
+        try:
+            for line in lines:
+                try:
+                    send(game.handle(line))
+                except ValueError as e:
+                    send([{"type": "error", "message": str(e)}])
+        except OSError:
+            pass  # istemci bağlantıyı kapattı
