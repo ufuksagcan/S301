@@ -9,7 +9,7 @@ from s301 import client as c
 from s301.client import GameClient, GameError, Room
 from s301.env import CelesteEnv, EnvConfig, buttons
 from s301.fake_game import serve
-from s301.launch import games
+from s301.launch import _copy_settings, games
 from s301.navigation import distance_field
 
 
@@ -181,3 +181,13 @@ def test_launch_reports_a_crash(tmp_path):
     with pytest.raises(GameError, match="kapandı"):
         with games([sys.executable, "-c", "raise SystemExit(3)"], 1, free_ports(), tmp_path, timeout=30):
             pass
+
+
+def test_copy_settings_keeps_keys_and_leaves_the_original(tmp_path):
+    text = "<Settings><Fullscreen>true</Fullscreen><VSync>true</VSync><Jump>C</Jump></Settings>"
+    source, target = tmp_path / "settings.celeste", tmp_path / "oyun0" / "Saves" / "settings.celeste"
+    source.write_text(text, encoding="utf-8")
+    _copy_settings(source, target)
+    assert target.read_text(encoding="utf-8") == (
+        "<Settings><Fullscreen>false</Fullscreen><VSync>false</VSync><Jump>C</Jump></Settings>")
+    assert source.read_text(encoding="utf-8") == text
