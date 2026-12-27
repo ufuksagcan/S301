@@ -5,7 +5,7 @@ Celeste'yi deneme yanılmayla (pekiştirmeli öğrenme) öğrenen bir model. Ön
 ## Durum
 
 - Python tarafı (ortam, ödül, PPO eğitimi) çalışıyor ve uydurma bir deneme oyunuyla test edildi.
-- Celeste modu (`mod/`) gerçek oyun dosyalarına göre derleniyor ama **oyunda henüz denenmedi**.
+- Celeste modu (`mod/`) gerçek oyunda çalışıyor. 8 kopya aynı anda, rastgele tuşlarla toplam normalin yaklaşık 373 katı hızda oynadı. Gerçek bir odayı bitiren model **henüz yok**.
 
 ## Kurulum
 
@@ -28,17 +28,12 @@ Deneme oyununun fiziği Celeste'ye yalnızca kabaca benzer. Burada eğitilen mod
 ## Celeste ile
 
 1. Steam'den Celeste'yi, [Olympus](https://everestapi.github.io/) ile Everest'i kur.
-2. [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) kur.
-3. `mod` klasörünü `Celeste\Mods\S301Bridge` olarak kopyala ve modu derle:
-   ```powershell
-   cd "...\Celeste\Mods\S301Bridge\Source"
-   dotnet build
-   ```
-4. Oyunu aç, ana menüde bırak ve bağlantıyı dene:
+2. `mod` klasörünü `Celeste\Mods\S301Bridge` olarak kopyala. Mod derlenmiş olarak gelir. Kodunu değiştirirsen `Source` klasöründe `dotnet build` ile yeniden derle ([.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) gerekir).
+3. Oyunu aç, ana menüde bırak ve bağlantıyı dene:
    ```powershell
    python -m s301 check --route 1,2
    ```
-5. Eğit ve ölç:
+4. Eğit ve ölç:
    ```powershell
    python -m s301 train --route 1,2 --out runs/oda1
    python -m s301 evaluate --route 1,2 runs/oda1/son.zip
@@ -52,7 +47,7 @@ Deneme oyununun fiziği Celeste'ye yalnızca kabaca benzer. Burada eğitilen mod
 python -m s301 train --route 1,2 --envs 8 --launch "...\Celeste\Celeste.exe" --out runs/oda1
 ```
 
-Her kopyaya ayrı bir kayıt klasörü (`runs/kayitlar`) verilir. Bunun ve birden çok kopyanın Windows'taki Steam sürümünde çalıştığı henüz denenmedi, o yüzden ilk denemeden önce `Celeste\Saves` klasörünü yedekle.
+Steam açık olmalı. Her kopyaya ayrı bir kayıt klasörü (`runs/kayitlar`) verilir, yine de ilk denemeden önce `Celeste\Saves` klasörünü yedekle.
 
 ## Nasıl çalışıyor
 

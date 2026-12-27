@@ -11,8 +11,7 @@ namespace Celeste.Mod.S301Bridge;
 /// </summary>
 public class S301BridgeModule : EverestModule {
     private const int DefaultPort = 33010;
-    private const int DrawEveryMs = 30; // eğitimde ekran bu aralıkla çizilir, arada olabildiğince kare işlenir
-    private const int WaitMs = 5;
+    private const int DrawEveryMs = 100; // eğitimde ekran bu aralıkla çizilir, arada olabildiğince kare işlenir
 
     private static readonly GameTime Frame = new(TimeSpan.Zero, TimeSpan.FromTicks(166667)); // 1/60 sn
 
@@ -38,16 +37,20 @@ public class S301BridgeModule : EverestModule {
     private void OnUpdate(On.Monocle.Engine.orig_Update orig, Engine self, GameTime time) {
         if (!bridge.Connected) {
             runner.Stop();
+            self.IsFixedTimeStep = true;
             orig(self, time);
             return;
         }
+        // Kapalı değilse FNA her çizimden sonra 1/60 saniyenin dolmasını bekler ve
+        // Python'un sıradaki komutu o kadar gecikir
+        self.IsFixedTimeStep = false;
         Stopwatch watch = Stopwatch.StartNew();
-        do {
-            if (!runner.BeforeFrame(WaitMs)) return; // komut yok, oyun olduğu yerde bekler
+        while (bridge.Connected) {
+            int left = DrawEveryMs - (int) watch.ElapsedMilliseconds;
+            if (left <= 0 || !runner.BeforeFrame(left)) return; // komut gelene kadar oyun olduğu yerde bekler
             orig(self, Frame);
             runner.AfterFrame();
-        } while (bridge.Connected && watch.ElapsedMilliseconds < DrawEveryMs);
-        self.ResetElapsedTime(); // oyun geciken kareleri çizmeden telafi etmeye çalışmasın
+        }
     }
 
     private void OnInput(On.Monocle.MInput.orig_UpdateVirtualInputs orig) {

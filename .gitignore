@@ -3,7 +3,6 @@ __pycache__/
 .venv/
 .pytest_cache/
 runs/
-mod/bin/
 mod/Source/bin/
 mod/Source/obj/
 # TAS dosyalarının lisansı belirtilmemiş, depoya koyulmaz
