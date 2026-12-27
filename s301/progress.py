@@ -14,11 +14,17 @@ class Progress(BaseCallback):
 
     İleri noktalardan başlayanlar genel başarı oranını yüksek gösterir. `unlock` verilirse en
     yeni odanın son 100 denemedeki başarısı bu orana ulaşınca rotadaki sıradaki oda açılır.
+    Model bir odada `patience` adım boyunca takılırsa sıradaki oda yine açılır. Başarısı düşük
+    odalar daha sık çalışılır.
     """
 
-    def __init__(self, route: list[str], unlock: float | None = None, legs: int = 1):
+    def __init__(self, route: list[str], unlock: float | None = None, legs: int = 1, patience: int = 1_500_000):
         super().__init__()
-        self.route, self.unlock, self.legs = route, unlock, legs
+        self.route, self.unlock, self.legs, self.patience = route, unlock, legs, patience
+
+    def _on_training_start(self) -> None:
+        self.opened = self.num_timesteps
+        self._share()
 
     def _init_callback(self) -> None:
         # oda -> (bitti mi, çıkışa kalan en son uzaklık)
@@ -48,11 +54,19 @@ class Progress(BaseCallback):
             return
         self.logger.record("rota/acik_oda", self.legs)
         newest = self.route[self.legs - 1]
-        ready = len(self.recent[newest]) == WINDOW and self._rate(newest) >= self.unlock
-        if ready and self.legs < len(self.route) - 1:
+        learned = len(self.recent[newest]) == WINDOW and self._rate(newest) >= self.unlock
+        stuck = self.num_timesteps - self.opened >= self.patience
+        if (learned or stuck) and self.legs < len(self.route) - 1:
             self.legs += 1
-            self.training_env.env_method("open_legs", self.legs)
-            print(f"{newest} odası öğrenildi, {self.route[self.legs - 1]} odası açıldı ({self.num_timesteps} adım)")
+            self.opened = self.num_timesteps
+            why = "öğrenildi" if learned else "geçilemedi, sonra yine denenecek"
+            print(f"{newest} odası {why}, {self.route[self.legs - 1]} odası açıldı ({self.num_timesteps} adım)")
+        self._share()
+
+    def _share(self) -> None:
+        if self.unlock is not None:
+            weights = [1.1 - self._rate(room) for room in self.route[:self.legs]]
+            self.training_env.env_method("set_leg_weights", weights)
 
     def _rate(self, room: str) -> float:
         tries = self.recent[room]

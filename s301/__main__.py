@@ -40,7 +40,6 @@ def config(args, index: int = 0) -> EnvConfig:
         route=args.route.split(","), area=args.area, mode=args.mode, port=args.port + index,
         frames_per_action=args.frames_per_action, max_frames=args.max_frames,
         chain=getattr(args, "chain", False), explore=getattr(args, "explore", 0.0),
-        open_legs=args.legs if getattr(args, "unlock", None) else None,
     )
 
 
@@ -171,7 +170,7 @@ def learn(args, out: Path) -> None:
             args.first_step = model.num_timesteps
         left = args.first_step + args.steps - model.num_timesteps
         saver = CheckpointCallback(max(100_000 // args.envs, 1), str(out), name_prefix="model")
-        progress = Progress(args.route.split(","), args.unlock, args.legs)
+        progress = Progress(args.route.split(","), args.unlock, args.legs, args.patience)
         try:
             model.learn(left, callback=[saver, progress], reset_num_timesteps=not args.resume)
         except KeyboardInterrupt:
@@ -228,6 +227,8 @@ def main() -> None:
     p.add_argument("--threads", type=int, default=4, help="ağın hesabında kullanılacak işlemci sayısı")
     p.add_argument("--unlock", type=float, metavar="ORAN",
                    help="rotayı oda oda aç: en yeni odanın başarısı bu orana ulaşınca sıradakini ekle")
+    p.add_argument("--patience", type=int, default=1_500_000,
+                   help="--unlock ile: bir odada bu kadar adım takılırsa sıradakini yine de aç")
     p.add_argument("--legs", type=int, default=1, help="--unlock ile başlarken açık olan oda sayısı")
     p.add_argument("--explore", type=float, default=0.5,
                    help="modelin daha önce ulaştığı bir noktadan başlayan denemelerin oranı")

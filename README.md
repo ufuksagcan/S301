@@ -55,7 +55,7 @@ Zor yerler daha sık çalışılsın diye denemelerin yarısı, modelin aynı e�
 
 ### Oda oda ilerleme
 
-`--unlock 0.7` rotayı adım adım açar: en yeni odanın başından başlayan son 100 denemenin %70'i bitince sıradaki oda eklenir. Denemelerin yarısı en yeni odada, yarısı eskilerde geçer. Rotayı yazarken `python -m s301 rooms --route 1` odaları ve aralarındaki geçişleri listeler.
+`--unlock 0.7` rotayı adım adım açar: en yeni odanın başından başlayan son 100 denemenin %70'i bitince sıradaki oda eklenir. Bir odada `--patience` adım boyunca takılırsa sıradaki yine açılır. Başarısı düşük odalar daha sık çalışılır. Rotayı yazarken `python -m s301 rooms --route 1` odaları ve aralarındaki geçişleri listeler.
 
 ```powershell
 python -m s301 train --route 1,2,3 --unlock 0.7 --envs 8 --launch "...\Celeste\Celeste.exe" --out runs/bolum1

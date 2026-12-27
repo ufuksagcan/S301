@@ -83,7 +83,7 @@ def test_walking_right_earns_progress_and_spikes_kill(port):
         total += reward
         assert not truncated
     assert info["dead"] and not info["is_success"]
-    assert total > env.cfg.reward.death
+    assert total < env.cfg.reward.death  # çıkışa yaklaşıp ölmek kazandırmaz
     env.close()
 
 
@@ -221,12 +221,14 @@ def test_without_exploring_every_try_is_from_the_start(port):
     env.close()
 
 
-def test_rooms_open_one_by_one(port):
-    env = make(port, route=["1", "2", "3"], open_legs=1)
+def test_only_open_rooms_are_played(port):
+    env = make(port, route=["1", "2", "3"])
     env.reset(seed=0)
+    env.set_leg_weights([1.0])
     assert {env._pick_leg() for _ in range(30)} == {0}
-    env.open_legs(2)
-    assert {env._pick_leg() for _ in range(30)} == {0, 1}
+    env.set_leg_weights([0.1, 1.1])
+    picks = [env._pick_leg() for _ in range(200)]
+    assert set(picks) == {0, 1} and sum(picks) > 150
     env.close()
 
 

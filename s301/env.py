@@ -19,8 +19,8 @@ VEC = 22
 class Reward:
     finish: float = 10.0
     frame: float = -0.005
-    tile: float = 0.1  # çıkışa bir karo yaklaşmak
-    death: float = -1.0
+    tile: float = 0.1  # çıkışa bir karo yaklaşmak, ölünce geri alınır
+    death: float = -3.0  # süre dolana kadar beklemekten daha kötü olmalı
 
 
 @dataclass
@@ -32,7 +32,6 @@ class EnvConfig:
     frames_per_action: int = 4
     max_frames: int = 900  # oda başına
     start_jitter: int = 12  # başlangıcı en çok kaç piksel kaydıralım
-    open_legs: int | None = None  # rotanın yalnızca ilk bu kadar odası çalışılır, None: hepsi
     explore: float = 0.0  # denemelerin bu kadarı, modelin daha önce ulaştığı bir noktadan başlar
     chain: bool = False  # True: rotayı tek seferde oyna, False: her deneme tek oda
     reward: Reward = field(default_factory=Reward)
@@ -58,6 +57,7 @@ class CelesteEnv(gym.Env):
         self._starts: dict[str, list[tuple[float, float]]] = {}
         # oda -> karo -> [x, y, buradan kaç kez başlandı]
         self._reached: dict[str, dict[tuple[int, int], list]] = {}
+        self._leg_odds: np.ndarray | None = None  # None: bütün odalar eşit
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
@@ -83,18 +83,14 @@ class CelesteEnv(gym.Env):
         self.frames = self.room_frames = 0
         return self._obs(), {}
 
-    def open_legs(self, count: int) -> None:
-        self.cfg.open_legs = count
+    def set_leg_weights(self, weights: list[float]) -> None:
+        """Rotanın ilk odalarının ne sıklıkla çalışılacağı. Listede olmayan odalar kapalıdır."""
+        self._leg_odds = np.array(weights) / sum(weights)
 
     def _pick_leg(self) -> int:
-        """Rota adım adım açılıyorsa denemelerin yarısı en yeni odada, yarısı eskilerde geçer."""
-        legs = len(self.cfg.route) - 1
-        if self.cfg.open_legs is None:
-            return int(self.np_random.integers(legs))
-        newest = min(self.cfg.open_legs, legs) - 1
-        if newest == 0 or self.np_random.random() < 0.5:
-            return newest
-        return int(self.np_random.integers(newest))
+        if self._leg_odds is None:
+            return int(self.np_random.integers(len(self.cfg.route) - 1))
+        return int(self.np_random.choice(len(self._leg_odds), p=self._leg_odds))
 
     def step(self, action):
         cfg, rw = self.cfg, self.cfg.reward
@@ -107,7 +103,8 @@ class CelesteEnv(gym.Env):
         done, success = False, False
 
         if s.dead:
-            reward += rw.death
+            # Yaklaşma ödülü geri alınmazsa çukura koşup ölmek kârlı oluyor
+            reward += rw.death - rw.tile * max(self.begin - before, 0)
             done = True
         elif s.room == self.cfg.route[self.leg + 1]:
             reward += rw.finish + rw.tile * before
@@ -138,12 +135,14 @@ class CelesteEnv(gym.Env):
     def _enter(self, room: c.Room) -> None:
         self.room = room
         self.solid = solid_grid(room)
+        self.floor = self.solid.copy()
+        paint(self.floor, room.entities, c.JUMPTHRU, room.x, room.y)
         key = (room.name, self.cfg.route[self.leg + 1])
         if key not in self._fields:
             self._fields[key] = distance_field(room, key[1])
         self.field = self._fields[key]
         self.dist = float(np.max(self.field[np.isfinite(self.field)]))
-        self.dist = self._distance()
+        self.dist = self.begin = self._distance()
 
     def _cell(self) -> tuple[int, int]:
         # Oyunun konumu ayak hizasıdır, gövdenin ortasını kullanırız
@@ -170,7 +169,7 @@ class CelesteEnv(gym.Env):
         cols = {(x + e - self.room.x) // TILE for e in (-4, 3)}
         h, w = self.solid.shape
         # Hareketli zemin sayılmaz: oda yeniden açılınca orada olmayabilir
-        if not 0 <= row < h or min(cols) < 0 or max(cols) >= w or not all(self.solid[row, k] for k in cols):
+        if not 0 <= row < h or min(cols) < 0 or max(cols) >= w or not all(self.floor[row, k] for k in cols):
             return
         self._reached[self.room.name].setdefault(self._cell(), [x, y, 0])
 
