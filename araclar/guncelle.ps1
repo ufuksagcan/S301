@@ -1,7 +1,9 @@
 # Installs one tested version and continues training. Needs internet only for the first step.
-# -From: continue from the newest checkpoint at or before this step. -Rooms: number of open rooms.
-param([int]$From = [int]::MaxValue, [int]$Rooms = 0)
+# -Checkpoint: continue from this file (in a folder of an earlier run) instead of the newest one.
+# -Rooms: number of open rooms.
+param([string]$Checkpoint = '', [int]$Rooms = 0)
 $ErrorActionPreference = 'Stop'
+if ($Checkpoint) { $Checkpoint = (Resolve-Path $Checkpoint).Path }
 $commit = '49e66e544041e41abfb334059b7b3650ebc5d471'
 $base = "https://raw.githubusercontent.com/ufuksagcan/S301/$commit"
 $root = Join-Path $HOME 'Downloads\s301-test\s301-test'
@@ -33,7 +35,7 @@ function Start-Training($resume, $legs) {
   $route = '1,2,3,4,3b,5,6,6a,6b,6c,7,8,8b,9,9b,10a,11,12,12a,end,bitis'
   @(
     '@echo off', 'title S301 egitim - kapatma', 'set PYTHONUTF8=1', "cd /d `"$root`"",
-    ".venv\Scripts\python -u -m s301 train --route $route --unlock 0.7 --legs $legs --explore 0.5 --entropy 0.02 --envs 8 --steps 30000000 --threads 8 --port 33021 --resume `"$resume`" --out runs\bolum1 --launch `"$game\Celeste.exe`" > runs\bolum1.log 2> runs\bolum1.err.log"
+    ".venv\Scripts\python -u -m s301 train --route $route --unlock 0.7 --legs $legs --explore 0.5 --entropy 0.02 --learning-rate 0.00015 --envs 8 --steps 30000000 --threads 8 --port 33021 --resume `"$resume`" --out runs\bolum1 --launch `"$game\Celeste.exe`" > runs\bolum1.log 2> runs\bolum1.err.log"
   ) | Set-Content $bat -Encoding Default
   Start-Process $bat -WindowStyle Minimized
 }
@@ -71,7 +73,8 @@ Stop-Training
 $run = "bolum1-$stamp"
 Save-Run $run
 $last = Get-ChildItem "runs\$run\bolum1\model_*_steps.zip" |
-  Where-Object { [int]($_.BaseName -replace '\D', '') -le $From } | Sort-Object { [int]($_.BaseName -replace '\D', '') } | Select-Object -Last 1
+  Sort-Object { [int]($_.BaseName -replace '\D', '') } | Select-Object -Last 1
+if ($Checkpoint) { $last = Get-Item $Checkpoint }
 Write-Host "Kayit: $($last.Name), acik oda: $legs"
 Copy-Code $new
 Start-Training $last.FullName $legs

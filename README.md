@@ -73,7 +73,7 @@ Eğitim penceresini gizleme, küçült. Windows gizli pencerede çalışan eğit
 
 Henüz öğrenilmemiş odalarda az gidilmiş bir yere basmak ya da tutunmak küçük bir ödül getirir, süre cezası da düşüktür. Ödül aynı yere gidildikçe azalır. Hareketli bloğun oyuncuyu taşıdığı ya da fırlattığı yerler ayrıca sayılır. Oda öğrenilince keşif ödülü kapanır, süre cezası artar. Büyüklüğünü `--novelty` belirler.
 
-Öğrenilmemiş odada hep aynı yerde ölmek en çok `--same-death` kadar ek ceza getirir. Her atılma da `--dash-cost` kadar puan götürür, yoksa model atılma hakkını daha yerdeyken harcıyor. Odadan geri çıkmak ve süreyi doldurmak ölmek gibi sayılır. Hareketli blokta bekletmenin payını `--hold` belirler, 0 kapatır. Modelin gördüğü mekanikler: [MEKANIKLER.md](MEKANIKLER.md).
+Öğrenilmemiş odada hep aynı yerde ölmek en çok `--same-death` kadar ek ceza getirir. Her atılma da `--dash-cost` kadar puan götürür, yoksa model atılma hakkını daha yerdeyken harcıyor. Odadan geri çıkmak ve süreyi doldurmak ölmek gibi sayılır. Öğrenilmiş bir oda bozulup toparlanmazsa eğitim, bütün odaların iyi olduğu son modele (`saglam.zip`) kendiliğinden döner. Hareketli blokta bekletmenin payını `--hold` belirler, 0 kapatır. Modelin gördüğü mekanikler: [MEKANIKLER.md](MEKANIKLER.md).
 
 ## Nasıl çalışıyor
 

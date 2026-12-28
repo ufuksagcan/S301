@@ -456,7 +456,7 @@ def test_no_more_rooms_open_while_many_are_unlearned():
         p._init_callback()
         p.opened, p.num_timesteps = 0, 100
         p.model = SimpleNamespace(logger=SimpleNamespace(record=lambda *_: None), get_env=lambda: None)
-        p._share = lambda: None
+        p._share = p._protect = lambda: None
         for i, name in enumerate("abcde"):
             p.recent[name].extend([(i < 5 - waiting, 0)] * 100)
         p._on_rollout_end()
@@ -500,3 +500,33 @@ def test_the_chapter_end_is_a_target(port):
     with pytest.raises(ValueError, match="bitişi yok"):
         env.reset(seed=0)
     env.close()
+
+
+def test_training_returns_to_the_healthy_model_when_a_room_breaks(tmp_path):
+    import torch
+    from types import SimpleNamespace
+    from s301.progress import BROKEN_STEPS, Progress
+
+    net = torch.nn.Linear(2, 1)
+    net.optimizer = torch.optim.Adam(net.parameters())
+    saved = []
+    p = Progress(["a", "b", "c"], 0.7, legs=2, out=tmp_path)
+    p._init_callback()
+    p.model = SimpleNamespace(policy=net, save=saved.append)
+    good = net.weight.detach().clone()
+
+    def after(steps, rate_b):
+        p.num_timesteps = steps
+        p.recent["a"].extend([(True, 0)] * 100)
+        p.recent["b"].extend([(i < rate_b * 100, 0) for i in range(100)])
+        p._protect()
+
+    after(0, 0.95)
+    assert saved == [tmp_path / "saglam"]
+    with torch.no_grad():
+        net.weight += 1
+    after(1000, 0.0)
+    after(1000 + BROKEN_STEPS - 1, 0.0)
+    assert not torch.equal(net.weight, good)  # toparlanması için süre tanınır
+    after(1000 + BROKEN_STEPS, 0.0)
+    assert torch.equal(net.weight, good) and p._learned("b") and not p.recent["b"]

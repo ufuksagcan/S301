@@ -174,9 +174,11 @@ def learn(args, out: Path) -> None:
             model = load(args.resume, envs, args.device)
             model.ent_coef = args.entropy
             model.target_kl = TARGET_KL
+            model.learning_rate = args.learning_rate
+            model._setup_lr_schedule()
         else:
             model = PPO(
-                "MultiInputPolicy", envs, n_steps=512, batch_size=512, n_epochs=5, learning_rate=3e-4,
+                "MultiInputPolicy", envs, n_steps=512, batch_size=512, n_epochs=5, learning_rate=args.learning_rate,
                 gamma=0.995, ent_coef=args.entropy, target_kl=TARGET_KL, seed=args.seed, device=args.device, verbose=1,
                 policy_kwargs={"features_extractor_class": Extractor, "net_arch": [128, 128]},
             )
@@ -184,7 +186,7 @@ def learn(args, out: Path) -> None:
             args.first_step = model.num_timesteps
         left = args.first_step + args.steps - model.num_timesteps
         saver = CheckpointCallback(max(100_000 // args.envs, 1), str(out), name_prefix="model")
-        progress = Progress(args.route.split(","), args.unlock, args.legs, args.patience)
+        progress = Progress(args.route.split(","), args.unlock, args.legs, args.patience, out)
         try:
             model.learn(left, callback=[saver, progress], reset_num_timesteps=not args.resume)
         except KeyboardInterrupt:
@@ -244,6 +246,7 @@ def main() -> None:
     p.add_argument("--patience", type=int, default=1_500_000,
                    help="--unlock ile: bir odada bu kadar adım takılırsa sıradakini yine de aç")
     p.add_argument("--legs", type=int, default=1, help="--unlock ile başlarken açık olan oda sayısı")
+    p.add_argument("--learning-rate", type=float, default=3e-4)
     p.add_argument("--entropy", type=float, default=0.01, help="hareketlerde rastgeleliği teşvik")
     p.add_argument("--novelty", type=float, default=0.3,
                    help="henüz öğrenilmemiş odada yeni yerlere girme ödülü, 0 kapatır")

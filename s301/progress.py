@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import copy
 from collections import defaultdict, deque
+from pathlib import Path
 
 from stable_baselines3.common.callbacks import BaseCallback
 
 WINDOW = 100
+HEALTHY = 0.85  # öğrenilmiş odaların hepsi bu başarıdayken model "sağlam" diye saklanır
+BROKEN = 0.3  # öğrenilmiş bir oda bunun altına düşerse bozulmuş sayılır
+BROKEN_STEPS = 400_000  # bu kadar adımda toparlanmazsa sağlam modele dönülür
 STUCK_LIMIT = 3  # aynı anda en çok bu kadar öğrenilmemiş oda açık durur
 
 
@@ -18,10 +23,15 @@ class Progress(BaseCallback):
     Model bir odada `patience` adım boyunca takılırsa sıradaki oda yine açılır, ama öğrenilmemiş
     çok oda birikmişse açılmaz: hepsi birden çalışılınca eski odalar unutuluyor. Başarısı düşük
     odalar daha sık çalışılır.
+
+    Öğrenilmiş odaların hepsi iyiyken modelin bir kopyası saklanır. Bir oda bozulur ve
+    toparlanmazsa eğitim kendiliğinden o kopyaya döner. `out` verilirse kopya diske de yazılır.
     """
 
-    def __init__(self, route: list[str], unlock: float | None = None, legs: int = 1, patience: int = 1_500_000):
+    def __init__(self, route: list[str], unlock: float | None = None, legs: int = 1, patience: int = 1_500_000,
+                 out: Path | None = None):
         super().__init__()
+        self.out = out
         self.route, self.unlock, self.legs, self.patience = route, unlock, legs, patience
 
     def _on_training_start(self) -> None:
@@ -35,6 +45,8 @@ class Progress(BaseCallback):
         self.best: dict[str, int] = {}
         self.no_dash = defaultdict(lambda: deque(maxlen=WINDOW))  # ölürken atılma hakkı bitmiş miydi
         self.learned: set[str] = set()
+        self.healthy: tuple[frozenset, dict, dict] | None = None  # odalar, ağ, eniyileyici
+        self.broken: dict[str, int] = {}  # oda -> bozulduğu adım
 
     def _on_step(self) -> bool:
         for info in self.locals["infos"]:
@@ -61,6 +73,7 @@ class Progress(BaseCallback):
         if self.unlock is None:
             return
         self.logger.record("rota/acik_oda", self.legs)
+        self._protect()
         newest = self.route[self.legs - 1]
         learned = self._learned(newest)
         waiting = sum(not self._learned(room) for room in self.route[:self.legs])
@@ -72,10 +85,32 @@ class Progress(BaseCallback):
             print(f"{newest} odası {why}, {self.route[self.legs - 1]} odası açıldı ({self.num_timesteps} adım)")
         self._share()
 
+    def _protect(self) -> None:
+        policy, now = self.model.policy, self.num_timesteps
+        rooms = frozenset(r for r in self.route[:self.legs] if self._learned(r))
+        known = self.healthy[0] if self.healthy else frozenset()
+        full = all(len(self.recent[r]) == WINDOW and self._rate(r) >= HEALTHY for r in rooms)
+        if rooms and full and rooms >= known:
+            self.healthy = rooms, copy.deepcopy(policy.state_dict()), copy.deepcopy(policy.optimizer.state_dict())
+            if self.out:
+                self.model.save(self.out / "saglam")
+        for room in known:
+            if len(self.recent[room]) < WINDOW or self._rate(room) >= BROKEN:
+                self.broken.pop(room, None)
+            elif now - self.broken.setdefault(room, now) >= BROKEN_STEPS:
+                policy.load_state_dict(self.healthy[1])
+                policy.optimizer.load_state_dict(copy.deepcopy(self.healthy[2]))
+                self.recent.clear()
+                self.broken.clear()
+                self.learned |= known
+                print(f"{room} odası bozuldu ve toparlanmadı, sağlam modele dönüldü ({now} adım)", flush=True)
+                return
+
     def _share(self) -> None:
         if self.unlock is not None:
             open_rooms = self.route[:self.legs]
-            weights = [1.1 - self._rate(room) for room in open_rooms]
+            # Taban düşük olursa öğrenilmiş odalar çok az oynanıp unutuluyor
+            weights = [1.25 - self._rate(room) for room in open_rooms]
             self.training_env.env_method("set_legs", weights, [self._learned(room) for room in open_rooms])
 
     def _learned(self, room: str) -> bool:
@@ -83,7 +118,7 @@ class Progress(BaseCallback):
         rate = self._rate(room)
         if len(self.recent[room]) == WINDOW and rate >= self.unlock:
             self.learned.add(room)
-        elif rate < self.unlock - 0.2:
+        elif len(self.recent[room]) == WINDOW and rate < self.unlock - 0.2:
             self.learned.discard(room)
         return room in self.learned
 

@@ -1,12 +1,12 @@
 # Eğitim raporu
 
-Son güncelleme: 28 Aralık 2026, 11.45 (Türkiye saati). Eğitim sürüyor.
+Son güncelleme: 28 Aralık 2026, 12.00 (Türkiye saati). Eğitim sürüyor.
 
 Model Celeste'nin 1. bölümünü (Forsaken City, A yüzü) sıfırdan, deneme yanılmayla öğreniyor. İnsan kaydı ya da TAS kullanılmıyor.
 
 ## Özet
 
-- 20 odalık rotanın ilk 15 odası öğrenildi, başarıları %94-100. `10a` ve `11` odalarını baştan bitiren henüz yok, `12` bir kez bitirildi.
+- 20 odalık rotanın ilk 15 odası öğrenildi. `6` sonradan bozuldu, `6a` da düşüyor. `10a` ve `11` odalarını baştan bitiren henüz yok, `12` bir kez bitirildi.
 - Rastgelelik kapalıyken ölçülen ilk 10 odada 400 denemenin 400'ü bitti.
 - Süreler oda oda ölçüldü. Bölüm henüz baştan sona tek seferde oynanmadı.
 
@@ -66,7 +66,7 @@ Hepsi aynı anda değiştiği için her birinin payı bilinmiyor.
 
 **Hareketli blokta beklemiyordu.** 8b odasında karakterin bloğa binip beklemesi, blok onu yukarı taşırken zıplaması gerekiyor. Model 1,5 milyon adımda baştan yalnızca 1 kez bitirdi. Bloğun hızını ve fırlatma gücünü gösteren sürümden sonra odayı öğrendi, başarısı %80. Diğer bölümlerin mekanikleri için yapılanlar [MEKANIKLER.md](MEKANIKLER.md) dosyasında, gerçek oyunda çalışıyor.
 
-**Eski odalar birden düştü.** 20,7 milyon adımda 6. oda %0'a, 5. oda %53'e indi, 5. oda sonra toparlandı. Olası neden çok büyük güncelleme adımları ve aynı anda üç öğrenilmemiş odanın açık olması. Sağlam bir kayda dönüldü, güncelleme büyüklüğüne ve öğrenilmemiş oda sayısına sınır kondu. Sonraki 12 milyon adımda düşüş görülmedi.
+**Eski odalar birden düştü.** 20,7 milyon adımda 6. oda %0'a, 5. oda %53'e indi, 5. oda sonra toparlandı. Olası neden çok büyük güncelleme adımları ve aynı anda üç öğrenilmemiş odanın açık olması. Sağlam bir kayda dönüldü, güncelleme büyüklüğüne ve öğrenilmemiş oda sayısına sınır kondu. 31,1 milyon adımda 6. oda yeniden %0'a düştü. Neden bulundu: model bu odada da çıkış yerine, yolun hemen yanındaki açıklıktan komşu odaya kaçmayı öğrenmişti, 20 denemenin 16'sında böyle oldu. Bozulan oda uzun süre toparlanmazsa eğitimi sağlam modele döndüren bir koruma yazıldı, gerçek oyunda henüz çalıştırılmadı.
 
 **Odadan kaçmak bedavaydı.** 10a odasında 48 denemenin 48'inde model atılıp alttaki boşluktan önceki odaya geri çıktı. Ölmek puan kaybettiriyordu, rotadan çıkmak kaybettirmiyordu. Artık geri çıkmak ve süreyi doldurmak da ölmek gibi sayılıyor. Etkisi gerçek oyunda henüz ölçülmedi.
 
