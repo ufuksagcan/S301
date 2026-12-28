@@ -30,8 +30,8 @@ foreach ($f in $files.Keys) {
 }
 Write-Host 'INDIRME TAMAM - internet kapatilabilir'
 
+$bat = Join-Path $root 'egitim.bat'
 function Start-Training($resume, $legs) {
-  $bat = Join-Path $root 'egitim.bat'
   $route = '1,2,3,4,3b,5,6,6a,6b,6c,7,8,8b,9,9b,10a,11,12,12a,end,bitis'
   @(
     '@echo off', 'title S301 egitim - kapatma', 'set PYTHONUTF8=1', "cd /d `"$root`"",
@@ -67,6 +67,7 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $old = Join-Path $root "onceki-$stamp"
 New-Item -ItemType Directory -Force "$old\s301", "$old\mod\bin" | Out-Null
 Copy-Item s301\*.py "$old\s301\"; Copy-Item $dll "$old\mod\bin\"
+if (Test-Path $bat) { Copy-Item $bat "$old\" }
 
 $ErrorActionPreference = 'Continue'
 Stop-Training
@@ -91,6 +92,7 @@ Start-Training $last.FullName $legs
 # The new version must write its first table, otherwise go back
 foreach ($i in 1..40) {
   Start-Sleep 10
+  if ((Test-Path runs\bolum1.err.log) -and (Select-String -Path runs\bolum1.err.log -Pattern 'Traceback' -Quiet)) { break }
   if ((Test-Path runs\bolum1.log) -and (Select-String -Path runs\bolum1.log -Pattern 'total_timesteps' -Quiet)) { Write-Host 'YENI SURUM CALISIYOR'; exit 0 }
 }
 Write-Host 'Yeni surum baslamadi, eskisine donuluyor'
@@ -98,6 +100,12 @@ Get-Content runs\bolum1.err.log -Tail 40
 Stop-Training
 Save-Run "basarisiz-$stamp"
 Copy-Code $old
-Start-Training $last.FullName $legs
+$oldBat = Join-Path $old (Split-Path $bat -Leaf)
+if (Test-Path $oldBat) {
+  # The old code does not know the new options, so it needs its own command
+  $resume = '--resume "' + $last.FullName + '"'
+  (Get-Content $oldBat -Encoding Default) -replace '--legs \d+', "--legs $legs" -replace '--resume "[^"]*"', $resume.Replace('$', '$$') | Set-Content $bat -Encoding Default
+  Start-Process $bat -WindowStyle Minimized
+} else { Start-Training $last.FullName $legs }
 Write-Host 'ESKI SURUM YENIDEN BASLATILDI'
 exit 1
