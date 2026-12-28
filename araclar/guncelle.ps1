@@ -4,7 +4,7 @@
 param([string]$Checkpoint = '', [int]$Rooms = 0)
 $ErrorActionPreference = 'Stop'
 if ($Checkpoint) { $Checkpoint = (Resolve-Path $Checkpoint).Path }
-$commit = '03387966dfc838a780a2cd4d8a65095b30f664f3'
+$commit = 'ffdc2f5d00c1d8fa18eb9cdbcb0d235c7826a396'
 $base = "https://raw.githubusercontent.com/ufuksagcan/S301/$commit"
 $root = Join-Path $HOME 'Downloads\s301-test\s301-test'
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Celeste'
@@ -17,7 +17,7 @@ $files = @{
   's301/launch.py'         = 'd19a8b4fd97c56e02011361af92fb287fea1889277df187be5afca7ee200600a'
   's301/model.py'          = 'b5f89c79391bf9f8924a1bc81c37535eb4e98984c61f7c3df42589dbe98072e9'
   's301/navigation.py'     = '6ca32dac534df048003e727d10270df1d862d70d799aac2e33183b2b71131246'
-  's301/progress.py'       = 'c16e53d008a47146f611bd0803b063956a95f679484a59447657a0c8f2e01c46'
+  's301/progress.py'       = '41a5e22e49797dd7bdb87d212c33adfdf1ccfaa386e2f96710d283a1dc12b18c'
   'mod/bin/S301Bridge.dll' = 'f311dbefac9b4d4ff9004cdbe6e1123198b59defa13b3dc36464aa04b578ce37'
 }
 Set-Location $root
@@ -74,7 +74,16 @@ $run = "bolum1-$stamp"
 Save-Run $run
 $last = Get-ChildItem "runs\$run\bolum1\model_*_steps.zip" |
   Sort-Object { [int]($_.BaseName -replace '\D', '') } | Select-Object -Last 1
-if ($Checkpoint) { $last = Get-Item $Checkpoint }
+if ($Checkpoint) {
+  # The chosen file may have been moved together with the run that was just stopped
+  $current = Join-Path $root 'runs\bolum1\'
+  if ($Checkpoint.StartsWith($current, 'OrdinalIgnoreCase')) { $Checkpoint = Join-Path "$root\runs\$run\bolum1" $Checkpoint.Substring($current.Length) }
+  $last = Get-Item $Checkpoint
+}
+if (-not $last) {
+  Write-Host 'Kayit bulunamadi, egitim BASLATILMADI'
+  exit 2
+}
 Write-Host "Kayit: $($last.Name), acik oda: $legs"
 Copy-Code $new
 Start-Training $last.FullName $legs
