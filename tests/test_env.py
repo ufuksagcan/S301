@@ -358,3 +358,48 @@ def test_dying_in_the_same_place_costs_a_little_more_up_to_a_limit(port):
     env.learned = True
     assert env._same_death() == 0
     env.close()
+
+
+def ride(env):
+    """4. odadaki yükselen bloğun yanına atlayıp ona tutunur."""
+    while not env.state.riding:
+        near = env.state.x > env.room.x + 40
+        *_, done, _, _ = env.step([2, 0, int(near), 0, int(near)])
+        assert not done
+
+
+def test_waiting_on_the_block_launches_higher(port):
+    def height(wait):
+        env = make(port, route=["4", "5"], start_jitter=0)
+        env.reset(seed=0)
+        ride(env)
+        for _ in range(wait):
+            env.step([0, 0, 0, 0, 1])
+        top = env.state.y
+        for _ in range(12):
+            if env.step([0, 0, 1, 0, 0])[2]:
+                break
+            top = min(top, env.state.y)
+        env.close()
+        return top
+
+    assert height(8) < height(0) - 60
+
+
+def test_some_tries_are_held_on_a_moving_block(port):
+    env = make(port, route=["4", "5"], start_jitter=0, explore=1.0, hold=1.0)
+    env.reset(seed=0)
+    ride(env)  # bekletme, odada hareketli blok olduğu görülünce başlar
+    waits = []
+    for seed in range(12):
+        env.reset(seed=seed)
+        assert env.holding and not env.from_start
+        ride(env)
+        waits.append(env.frames)
+        if env.state.riding:
+            assert list(env.last) == [0, 0, 0, 0, 1] or waits[-1] == min(waits)
+    assert max(waits) - min(waits) > 20
+    env.set_legs([1.0], [True])
+    env.reset()
+    assert env.from_start and not env.holding  # öğrenilen odada yardım yok
+    env.close()

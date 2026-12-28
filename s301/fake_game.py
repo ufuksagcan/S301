@@ -16,6 +16,8 @@ DT = 1 / c.FPS
 W, H = 8, 11
 MAX_DIST = 160  # bu uzaklıktan ötedeki nesneler state mesajına girmez
 
+LIFT = 48  # yükselen bloğun yolu, piksel
+
 # '#' katı, '^' diken, 'S' başlangıç
 ROOMS = {
     "1": """
@@ -69,6 +71,33 @@ ROOMS = {
 ########################################
 """,
     "3": "\n".join(["." * 40] * 9 + [".S" + "." * 38] + ["#" * 40] * 13),
+    # 'B' bloğuna binince yukarı fırlar. Sağdaki çıkışa ancak onun hızıyla zıplayan yetişir
+    "4": """
+########################################
+#......................................#
+#......................................#
+#.......................................
+#.......................................
+#.......................................
+#.............##########################
+#.............##########################
+#.............##########################
+#............^##########################
+#............^##########################
+#............^##########################
+#............^##########################
+#............^##########################
+#.......BB...^##########################
+#.......BB...^##########################
+#.......BB...^##########################
+#..S....BB...^##########################
+######..BB...^##########################
+######.......^##########################
+######.......^##########################
+######^^^^^^^^##########################
+########################################
+""",
+    "5": "\n".join(["." * 40] * 5 + [".S" + "." * 38] + ["#" * 40] * 17),
 }
 
 
@@ -83,6 +112,8 @@ class FakeRoom:
             [c.HAZARD, self.x + k * 8, r * 8 + 4, 8, 4]
             for r, row in enumerate(rows) for k, ch in enumerate(row) if ch == "^"
         ]
+        cells = [(self.x + k * 8, r * 8) for r, row in enumerate(rows) for k, ch in enumerate(row) if ch == "B"]
+        self.block = (*cells[0], cells[-1][0] + 8 - cells[0][0], cells[-1][1] + 8 - cells[0][1]) if cells else None
         r, k = next((r, row.index("S")) for r, row in enumerate(rows) if "S" in row)
         self.spawn = (self.x + k * 8 + 4, (r + 1) * 8)
 
@@ -117,13 +148,54 @@ class FakeGame:
         self.dash_time = self.var_jump = self.grace = 0.0
         self.prev = 0
         self.st = 0
+        self._place_block()
+
+    def _place_block(self) -> None:
+        self.block = list(self.room.block) if self.room.block else None
+        self.block_time = self.block_vy = self.boost = self.boost_time = 0.0
+        self.riding = False
+
+    def solid(self, x: float, y: float) -> bool:
+        return self.room.solid(x, y) or self._in_block(x, y)
+
+    def _in_block(self, x: float, y: float) -> bool:
+        if not self.block:
+            return False
+        bx, by, bw, bh = self.block
+        return x < bx + bw and bx < x + W and y < by + bh and by < y + H
+
+    def _move_block(self) -> None:
+        """Oyuncu binince 0,1 sn bekler, 0,5 sn hızlanarak yükselir, 0,5 sn durur, 2 sn'de geri iner."""
+        if not self.block:
+            return
+        self.riding = self._in_block(self.x, self.y + 1) or (
+            self.st == 1 and self._in_block(self.x + 2 * self.facing, self.y))
+        if self.riding or self.block_time:
+            self.block_time += DT
+        t = self.block_time
+        part = min(max(t - 0.1, 0) * 2, 1) if t < 1.1 else max(1 - (t - 1.1) / 2, 0)
+        if t >= 3.1:
+            self.block_time = 0.0
+        y = self.room.block[1] - LIFT * part ** 2
+        step, self.block[1] = y - self.block[1], y
+        self.block_vy = step / DT
+        if self.riding:
+            if not self.room.solid(self.x, self.y + step):
+                self.y += step
+            if step < 0:
+                self.boost, self.boost_time = max(self.block_vy, -130.0), 0.16
+        elif self._in_block(self.x, self.y):
+            self.y = self.block[1] - H if step < 0 else self.block[1] + self.block[3]
+        self.boost_time -= DT
+        if self.boost_time <= 0:
+            self.boost = 0.0
 
     def frame(self, b: int) -> None:
         pressed, self.prev = b & ~self.prev, b
         mx = bool(b & c.RIGHT) - bool(b & c.LEFT)
         my = bool(b & c.DOWN) - bool(b & c.UP)
-        room = self.room
-        self.ground = self.vy >= 0 and room.solid(self.x, self.y + 1)
+        self._move_block()
+        self.ground = self.vy >= 0 and self.solid(self.x, self.y + 1)
         if self.ground:
             self.grace, self.stamina = 0.1, 110.0
             if self.dash_time <= 0:
@@ -140,7 +212,7 @@ class FakeGame:
             self.vx, self.vy = 240 * dx / n, 240 * dy / n
             self.dash_time, self.var_jump = 0.15, 0.0
 
-        wall = next((d for d in (1, -1) if room.solid(self.x + 2 * d, self.y)), 0)
+        wall = next((d for d in (1, -1) if self.solid(self.x + 2 * d, self.y)), 0)
         if self.dash_time > 0:
             self.st = 2
             self.dash_time -= DT
@@ -160,12 +232,15 @@ class FakeGame:
         if pressed & c.JUMP and self.dash_time <= 0:
             if self.grace > 0:
                 self.vx += 40 * mx
-                self.vy, self.var_jump, self.grace = -105.0, 0.2, 0.0
+                self.vy, self.var_jump, self.grace = -105.0 + self.boost, 0.2, 0.0
+                self.jump_vy = self.vy
             elif wall:
-                self.vx, self.vy, self.var_jump = -130.0 * wall, -105.0, 0.2
+                self.vx = 0.0 if self.st == 1 else -130.0 * wall
+                self.vy, self.var_jump = -105.0 + self.boost, 0.2
+                self.jump_vy = self.vy
         elif self.var_jump > 0:
             if b & c.JUMP:
-                self.vy = min(self.vy, -105.0)
+                self.vy = min(self.vy, self.jump_vy)
                 self.var_jump -= DT
             else:
                 self.var_jump = 0.0
@@ -179,7 +254,7 @@ class FakeGame:
             while left:
                 step = max(-1.0, min(1.0, left))
                 nx, ny = self.x + step * (axis == 0), self.y + step * (axis == 1)
-                if room.solid(nx, ny):
+                if self.solid(nx, ny):
                     # bir pikselden kısa boşluğu kapat
                     if axis == 0:
                         self.x, self.vx = float(round(self.x)), 0.0
@@ -198,6 +273,7 @@ class FakeGame:
             new = next((r for r in self.rooms.values() if r.x <= mid < r.x + r.w), None)
             if new:
                 self.room = new
+                self._place_block()
             else:
                 self.x = min(max(self.x, room.x), room.x + room.w - W)
                 self.vx = 0.0
@@ -207,17 +283,20 @@ class FakeGame:
         near = [n for n in self.rooms.values() if n.x + n.w == r.x or r.x + r.w == n.x]
         return {
             "type": "room", "name": r.name, "x": r.x, "y": r.y, "w": r.w, "h": r.h, "tiles": r.tiles,
-            "spawns": [r.spawn], "entities": r.spikes,
+            "spawns": [r.spawn], "entities": r.spikes + ([[c.SOLID, *r.block]] if r.block else []),
             "neighbors": [{"name": n.name, "x": n.x, "y": n.y, "w": n.w, "h": n.h} for n in near],
         }
 
     def state_msg(self, frames: int) -> dict:
         x, y = self.x + W / 2, self.y + H
         near = [e for e in self.room.spikes if abs(e[1] - x) < MAX_DIST and abs(e[2] - y) < MAX_DIST]
+        if self.block:
+            near.append([c.SOLID, *self.block, 0, self.block_vy])
         return {
             "type": "state", "room": self.room.name, "x": x, "y": y, "vx": self.vx, "vy": self.vy,
             "stamina": self.stamina, "dashes": self.dashes, "ground": self.ground, "facing": self.facing,
-            "st": self.st, "riding": False, "lx": 0, "ly": 0, "dead": self.dead, "completed": False, "frames": frames, "entities": near,
+            "st": self.st, "riding": self.riding, "lx": 0, "ly": self.boost, "dead": self.dead,
+            "completed": False, "frames": frames, "entities": near,
         }
 
     def handle(self, line: str) -> list[dict]:

@@ -15,6 +15,7 @@ GRID = 21  # modelin gördüğü kare alanın kenarı, karo cinsinden
 # katı, tehlike, tek yönlü platform, diğer nesne, çıkışa uzaklık, bloğun yatay ve dikey hızı
 CHANNELS = 7
 VEC = 25
+HOLD_STEPS = 11  # en uzun bekletme, hareket sayısı. 0,73 sn: blok 0,1 sn bekleyip 0,5 sn hızlanıyor
 
 
 @dataclass
@@ -39,6 +40,7 @@ class EnvConfig:
     max_frames: int = 900  # oda başına
     start_jitter: int = 12  # başlangıcı en çok kaç piksel kaydıralım
     explore: float = 0.0  # öğrenilmemiş odada denemelerin bu kadarı odanın içindeki bir zeminden başlar
+    hold: float = 0.0  # o denemelerin bu kadarı odanın başından başlar, model bindiği blokta bekletilir
     chain: bool = False  # True: rotayı tek seferde oyna, False: her deneme tek oda
     reward: Reward = field(default_factory=Reward)
 
@@ -62,10 +64,11 @@ class CelesteEnv(gym.Env):
         self._fields: dict[tuple[str, str], np.ndarray] = {}
         self._starts: dict[str, list[tuple[float, float]]] = {}
         self._ground: dict[str, list[list]] = {}
-        self._begun: list = [0, 0, 0, 0]
+        self._begun: list | None = None  # içinden başlanan yer, `_ground` listesinin bir satırı
         self._leg_odds: np.ndarray | None = None  # None: bütün odalar eşit
         self._learned: list[bool] = []  # öğrenilen odalarda keşif ödülü verilmez
         self._visits: dict[str, dict[tuple, int]] = {}
+        self._carriers: set[str] = set()  # hareketli bir bloğa binilmiş odalar
         self._deaths: dict[str, deque] = {}  # oda -> son ölümlerin karoları
 
     def reset(self, *, seed=None, options=None):
@@ -77,7 +80,10 @@ class CelesteEnv(gym.Env):
         pos = None
         grounds = self._ground.get(name) if not self.learned else None
         self.from_start = not (grounds and self.np_random.random() < self.cfg.explore)
-        if not self.from_start:
+        self._begun = None
+        # Blokta bekletilen denemeler modelin kendi başarısı değildir, from_start sayılmazlar
+        self.holding = not self.from_start and name in self._carriers and self.cfg.hold > 0
+        if not self.from_start and not (self.holding and self.np_random.random() < self.cfg.hold):
             pos = self._pick_ground(name)
         elif name in self._starts:
             starts = self._starts[name]
@@ -93,6 +99,7 @@ class CelesteEnv(gym.Env):
             self._ground[name] = self._grounds() if self.cfg.explore else []
         self._seen: set[tuple] = set()
         self._novelty()  # başlangıç karosu ödül getirmez
+        self.rode = False
         self.last = np.zeros(5, dtype=np.int64)
         self.frames = self.room_frames = 0
         return self._obs(), {}
@@ -118,6 +125,22 @@ class CelesteEnv(gym.Env):
         near = sum(abs(r - a) <= 1 and abs(col - b) <= 1 for a, b in deaths)
         deaths.append((r, col))
         return scale * near / deaths.maxlen
+
+    def _hold(self) -> int:
+        """Yeni binilen blokta rastgele bir süre kıpırdamadan bekler, geçen kareyi döner.
+
+        Model saniyede 15 kez tuş seçer. Bloğun onu fırlatacağı anı rastgele tuşlarla beklemesi çok
+        zordur. Burada bekleyince zıplamanın işe yaradığını görür, beklemeyi sonra kendisi öğrenir.
+        """
+        passed = 0
+        for _ in range(self.np_random.integers(HOLD_STEPS + 1)):
+            s = self.state
+            if s.dead or not s.riding or s.room != self.room.name:
+                break
+            self.last = np.array([0, 0, 0, 0, s.st == 1], dtype=np.int64)
+            self.state = self.game.step(buttons(self.last), self.cfg.frames_per_action)
+            passed += self.state.frames
+        return passed
 
     def _novelty(self) -> float:
         """Bu denemede ilk kez ulaşılan yerin ödülü. Yer önceki denemelerde ne kadar az görüldüyse o kadar büyük.
@@ -151,9 +174,16 @@ class CelesteEnv(gym.Env):
         self.last = np.asarray(action)
         before = self.dist
         self.state = s = self.game.step(buttons(action), cfg.frames_per_action)
-        self.frames += s.frames
-        self.room_frames += s.frames
-        reward = self._frame_cost() * s.frames
+        passed = s.frames
+        if s.riding:
+            self._carriers.add(s.room)
+            if self.holding and not self.rode:
+                passed += self._hold()
+                s = self.state
+        self.rode = s.riding
+        self.frames += passed
+        self.room_frames += passed
+        reward = self._frame_cost() * passed
         done, success = False, False
 
         if s.dead:
@@ -175,7 +205,7 @@ class CelesteEnv(gym.Env):
             reward += rw.tile * (before - self.dist) + self._novelty()
 
         truncated = not done and self.room_frames >= cfg.max_frames
-        if not self.from_start and (done or truncated):
+        if self._begun and (done or truncated):
             self._begun[2] += success
             self._begun[3] += 1
         info = {

@@ -40,6 +40,7 @@ def config(args, index: int = 0) -> EnvConfig:
         route=args.route.split(","), area=args.area, mode=args.mode, port=args.port + index,
         frames_per_action=args.frames_per_action, max_frames=args.max_frames,
         chain=getattr(args, "chain", False), explore=getattr(args, "explore", 0.0),
+        hold=getattr(args, "hold", 0.0),
         reward=Reward(novelty=getattr(args, "novelty", 0.0), same_death=-getattr(args, "same_death", 0.0)),
     )
 
@@ -239,6 +240,10 @@ def main() -> None:
                    help="öğrenilmemiş odada hep aynı yerde ölmenin en büyük ek cezası, 0 kapatır")
     p.add_argument("--explore", type=float, default=0.5,
                    help="öğrenilmemiş odada, odanın içindeki bir zeminden başlayan denemelerin oranı")
+
+    p.add_argument("--hold", type=float, default=0.5,
+                   help="hareketli bloklu odada o denemelerin bu kadarı odanın başından başlar, "
+                        "model bindiği blokta rastgele bir süre bekletilir. 0 kapatır")
 
     p = command("rooms", rooms, "bölümün odalarını ve aralarındaki geçişleri listele")
 
