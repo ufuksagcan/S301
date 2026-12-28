@@ -4,13 +4,13 @@
 param([string]$Checkpoint = '', [int]$Rooms = 0, [int]$Copies = 10)
 $ErrorActionPreference = 'Stop'
 if ($Checkpoint) { $Checkpoint = (Resolve-Path $Checkpoint).Path }
-$commit = '30982b7586d867f91902be3cfdfb9615d473c6b3'
+$commit = '68b3c5f2704a525dab7b7bd938651e2e59db0436'
 $base = "https://raw.githubusercontent.com/ufuksagcan/S301/$commit"
 $root = Join-Path $HOME 'Downloads\s301-test\s301-test'
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Celeste'
 $dll = Join-Path $game 'Mods\S301Bridge\bin\S301Bridge.dll'
 $files = @{
-  's301/__main__.py'       = '765e74bc3f132115c9794f498e8837d0f3f2fce7c48062a4ada2d7fa75552114'
+  's301/__main__.py'       = 'b314dfc91ab8222ec964f3a2d721678af30e5aab158b3e041b5a3be91c773f79'
   's301/client.py'         = '6460a29af530528420a5fb4ad4f31ddcffcf5b2b37fd4bd928b537c26e0e65d3'
   's301/env.py'            = 'be74abeebe50369f6b2828913d083290adf09d91a94109cd3ae2ba9ddba2c787'
   's301/fake_game.py'      = '387d9096ac10d6a97eda96516abf8fa9bc7d27e3b0acd8fdb634d4a223039270'
@@ -19,6 +19,8 @@ $files = @{
   's301/navigation.py'     = 'e93d038dccdc84f9ef7c1b85eea105da7e92855fa0d08d4340633a0c7f680407'
   's301/search.py'         = 'e8db76d2fd74536bdf2dedf3f4760162377091daca9399d11a04774dc1a395ca'
   's301/progress.py'       = '2e95c668a85448ecf239171241305ca01b2da1df0869e59cc38127f9053b5709'
+  'yollar/bolum1.json'     = '3e680a2ee4e3f989bd0954551519b9ba3f33f91c2268a447cea8e46d3fa28a85'
+  'yollar/bolum2.json'     = '647734f2bbdca637212748812c084adccc157e80e65583b762a0d02ce5c59bf2'
   'mod/bin/S301Bridge.dll' = '9a3a225bd63ea791a9a8fb5a7b94136aac4b894080df6090525f1621c685a55b'
 }
 Set-Location $root
@@ -36,14 +38,17 @@ function Start-Training($resume, $legs) {
   $route = '1,2,3,4,3b,5,6,6a,6b,6c,7,8,8b,9,9b,10a,11,12,12a,end,bitis'
   # Arama programinin buldugu yollar, varsa
   $paths = if (Test-Path 'runs\yollar.json') { ' --paths runs\yollar.json' } else { '' }
-  if ((Test-Path 'runs\bolum2.json') -and (Test-Path 'runs\yollar2.json') -and $paths) {
+  # Odalarda izlenecek yollar
+  $guides = ' --guide yollar\bolum1.json'
+  if ((Test-Path 'yollar\bolum2.json') -and (Test-Path 'runs\yollar2.json') -and $paths) {
     # 2. bolum, 1. bolumun odalarindan sonra sirayla acilir
     $route += ',2:start,2:0,2:1,2:d0,2:d7,2:d8,2:d3,2:d3#2,2:d2,2:d0#2,2:1#2,2:0#2,2:3x,2:3,2:4,2:5,2:6,2:7,2:8,2:9,2:10,2:2,2:11,2:12b,2:12,2:13,2:end_0,2:end_1,2:end_2,2:end_3,2:end_4,2:end_3b,2:end_5,2:end_6,bitis'
-    $paths += ' 2:runs\yollar2.json --guide runs\bolum2.json'
+    $paths += ' 2:runs\yollar2.json'
+    $guides += ' yollar\bolum2.json'
   }
   @(
     '@echo off', 'title S301 egitim - kapatma', 'set PYTHONUTF8=1', "cd /d `"$root`"",
-    ".venv\Scripts\python -u -m s301 train --route $route --unlock 0.7 --legs $legs --explore 0.7$paths --entropy 0.02 --learning-rate 0.00015 --envs $Copies --steps 30000000 --threads 8 --port 33021 --resume `"$resume`" --out runs\bolum1 --launch `"$game\Celeste.exe`" > runs\bolum1.log 2> runs\bolum1.err.log"
+    ".venv\Scripts\python -u -m s301 train --route $route --unlock 0.7 --legs $legs --explore 0.7$paths$guides --entropy 0.02 --learning-rate 0.00015 --envs $Copies --steps 30000000 --threads 8 --port 33021 --resume `"$resume`" --out runs\bolum1 --launch `"$game\Celeste.exe`" > runs\bolum1.log 2> runs\bolum1.err.log"
   ) | Set-Content $bat -Encoding Default
   Start-Process $bat -WindowStyle Minimized
 }
@@ -64,7 +69,7 @@ function Save-Run($name) {
     if (Test-Path $p) { Write-Host "Tasinamadi: $p" }
   }
 }
-function Copy-Code($from) { Copy-Item "$from\s301\*.py" "$root\s301\" -Force; Copy-Item "$from\mod\bin\S301Bridge.dll" $dll -Force }
+function Copy-Code($from) { if (Test-Path "$from\yollar") { New-Item -ItemType Directory -Force "$root\yollar" | Out-Null; Copy-Item "$from\yollar\*.json" "$root\yollar\" -Force }; Copy-Item "$from\s301\*.py" "$root\s301\" -Force; Copy-Item "$from\mod\bin\S301Bridge.dll" $dll -Force }
 
 # Current state, before anything is stopped
 $found = Select-String -Path runs\bolum1.log -Pattern 'acik_oda\s*\|\s*(\d+)' | Select-Object -Last 1
