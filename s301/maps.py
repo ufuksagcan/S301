@@ -23,6 +23,7 @@ class Room:
     h: int
     solids: np.ndarray  # [satır, sütun], True: duvar
     entities: list[dict] = field(default_factory=list)  # "tur" ile birlikte, x ve y odaya göre
+    triggers: list[dict] = field(default_factory=list)  # aynı biçimde, görünmez alanlar
 
 
 class _Reader:
@@ -80,8 +81,8 @@ def load(path: str | Path) -> dict[str, Room]:
                 for row, line in enumerate(attrs.get("innerText", "").replace("\r", "").split("\n")[:len(room.solids)]):
                     for col, ch in enumerate(line[:room.solids.shape[1]]):
                         room.solids[row, col] = ch != "0"
-            elif kind == "entities":
-                room.entities = [{**e, "tur": name} for name, e, _ in kids]
+            elif kind in ("entities", "triggers"):
+                getattr(room, kind)[:] = [{**e, "tur": name} for name, e, _ in kids]
         rooms[room.name] = room
     return rooms
 
