@@ -5,7 +5,7 @@ Celeste'yi deneme yanılmayla (pekiştirmeli öğrenme) öğrenen bir model. Ön
 ## Durum
 
 - Python tarafı (ortam, ödül, PPO eğitimi) çalışıyor ve uydurma bir deneme oyunuyla test edildi.
-- Celeste modu (`mod/`) gerçek oyunda çalışıyor. 8 kopya aynı anda, rastgele tuşlarla toplam normalin yaklaşık 373 katı hızda oynadı. Sıfırdan eğitilen model 1. bölümün ilk odasını öğrendi, eğitimdeki son 100 denemesinin hepsini bitirdi. Sonraki odalar henüz çalışılmadı.
+- Celeste modu (`mod/`) gerçek oyunda çalışıyor. 8 kopya aynı anda, rastgele tuşlarla toplam normalin yaklaşık 373 katı hızda oynadı. Sıfırdan eğitilen model 1. bölümün ilk 11 odasını öğrendi. Bölümün geri kalanını sırayla öğreniyor, sonuçlar [raporda](RAPOR.md).
 
 ## Kurulum
 
