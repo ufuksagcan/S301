@@ -1,12 +1,14 @@
 # Eğitim raporu
 
-Son güncelleme: 28 Aralık 2026, 13.30 (Türkiye saati). Eğitim sürüyor.
+Son güncelleme: 28 Aralık 2026, 16.10 (Türkiye saati). Eğitim sürüyor.
 
-Model Celeste'nin 1. bölümünü (Forsaken City, A yüzü) sıfırdan, deneme yanılmayla öğreniyor. İnsan kaydı ya da TAS kullanılmıyor.
+Model Celeste'nin 1. bölümünü (Forsaken City, A yüzü) sıfırdan, deneme yanılmayla öğreniyor. Tuşlar için insan kaydı ya da TAS kullanılmıyor. 1. bölümde hiç insan verisi yok. 2. bölümde, normal oynanmış bir videodan yalnızca karakterin geçtiği yerler alındı.
 
 ## Özet
 
-- 20 odalık rotanın ilk 15 odası öğrenildi, 38,9 milyon adımda başarıları %94-100. `6` ve `6a` bozulup toparlandı. `12` son 100 denemede %11 bitiriliyor. `10a` son 100 denemede hiç bitmedi, `11` şimdiye kadar yalnızca 2 kez bitti.
+- 1. bölümün 20 odasından 19'u öğrenildi. 50,1 milyon adımda, başlarından başlayan son 100 denemede başarıları %92-100. Yalnızca `12a` baştan hiç geçilemedi, düzeltmesi 16.02'de kuruldu, sonucu henüz belli değil.
+- Milyonlarca adımda yalnızca bir kez geçilen `10a`, bulunan yoldan başlatma tam çalışınca yaklaşık yarım saatte %90'a çıktı.
+- 2. bölümün 34 geçişinin 16'sına arama programı yol buldu. Model o bölümü henüz çalışmıyor.
 - Rastgelelik kapalıyken ölçülen ilk 10 odada 400 denemenin 400'ü bitti.
 - Süreler oda oda ölçüldü. Bölüm henüz baştan sona tek seferde oynanmadı.
 
@@ -87,13 +89,21 @@ Deneme odasında 80 bin adım sonundaki başarı, ayrı tekrarlarda:
 | Yalnızca 2 ve 3 | %34, %12 |
 | Üçü birden | %37, %57, %33, %20 |
 
-Yani farkı 1. değişiklik yaratıyor gibi, ama tekrar sayısı az. 2 ve 3'ün ek yararı bu odada görülmedi. Gerçek oyunda henüz denenmedi.
+Yani farkı 1. değişiklik yaratıyor gibi, ama tekrar sayısı az. 2 ve 3'ün ek yararı bu odada görülmedi. Üçü birden 28 Aralık 14.00'e doğru gerçek oyuna kuruldu. `11` bundan sonra kendiliğinden öğrenildi, `10a`'da ise model çekingenleşti ve atılmadan çukura düştü.
 
 **Odaların ortası hiç çalışılmıyordu.** 10a, 11 ve 12 baştan 20'şer denemede hiç bitmedi. Çıkışa yakın zeminlerden başlatınca ise neredeyse hep bitti (6'da 6, 69'da 65, 36'da 36). Oda içi denemeler yalnızca ayakta durulan yerlerden başlıyordu, zor kısımlar ise havada ve duvarda. Havadan başlatınca bazen geçilen ara noktalar bulundu: 10a'da çıkışa 20-24, 11'de 30-49 karo kala. Yeni sürüm bu noktalardan başlatıp geriye doğru ilerliyor. Bu sürüm 28 Aralık 13.20'de gerçek oyunda çalışmaya başladı. İlk dakikalarda 10a çıkışa 20, 11 ise 40 karo kaladan en az yarı yarıya bitiriliyor, ikisi de bu sürümde baştan henüz geçilmedi. 12 baştan %11 başarıyla geçiliyor, bu artış eski sürümün sonunda başlamıştı.
 
 **Yeni sürüm ilk denemede çöktü.** Hiç denemesi bitmemiş bir oda olunca ilk tablo yazılırken sıfıra bölünüyordu. Kurulum betiği de taşıdığı kaydı bulamıyordu. Eğitim önceki sürüme ve sağlam kayda döndürüldü, yaklaşık 5 dakika kaybedildi. İki hata düzeltildi, ilki için test eklendi.
 
 **Eğitim yavaştı.** Eğitim gizli pencerede başlatılınca Windows onu çok yavaş çalıştırıyordu. Küçültülmüş pencereye geçince hız saniyede yaklaşık 290 adımdan 890'a, sonraki düzeltmelerle 1450'ye çıktı. Gece çalışan sürümde yeniden 407'ye düştü. Büyük olasılıkla Windows'un güç tasarrufu: ayrı bir ölçümde aynı hesabı 7-8 kat yavaşlattı. Eğitim artık bu ayarı kendisi için kapatıyor, hız 1320'ye döndü.
+
+**Uzun hareket dizilerini şansa bulamıyordu.** 10a ve 12a için ayrı bir arama programı yazıldı (`s301/search.py`, Go-Explore yöntemi). Ulaştığı her yeri oraya götüren tuşlarla saklıyor, sonra o yerlerden devam edip rastgele tuşlar deniyor. Dört odanın ilk yolunu en çok 58 saniyede buldu. Eğitimde bazı denemeler artık bu yolun bir anından başlıyor, gerisini model kendisi oynuyor. 10a böyle öğrenildi. Modelin en iyi süresi 5,20 saniye, ona gösterilen yol 8,13 saniyeydi.
+
+İlk kurulumda 12a'nın yolu 10 oyunun 9'unda devre dışı kaldı. Başka bir odadan gelince ilk açılışa önceki odadan bir şeyler sızıyormuş. Oda iki kez açılınca durum hep aynı oldu.
+
+**Çıkışa varmak için önce uzaklaşmak gerekiyordu.** 12a'da model, yolun ilk çeyreğinden başlatılınca 16'şar denemenin hiçbirini bitiremedi, ortasından başlatılınca 16'da 16 bitirdi. Doğru yolda çıkışa en kısa mesafe 31 karodan 49'a çıkıyor, yaklaşma ödülü bunu cezalandırıyordu. Artık bu odada mesafe bulunan yol boyunca ölçülüyor. 2. bölümün odalarında aynı ölçü videodan çıkarılan yolla yapılıyor.
+
+**Ayna sahnesi oyunu çökertiyordu.** 2. bölümde konuşma ve sahneleri mod kendisi geçiyor. Sahne tam başlarken yeni deneme açılırsa oyun kapanıyordu. Eski mod 155. açılışta çöktü, düzeltilmiş mod 3.737 açılışta çökmedi.
 
 ## Eski odaların başarısı neden düşük görünüyor
 
@@ -103,11 +113,11 @@ Eğitim günlüğünde eski odalar %99-100'den yer yer %74-95'e indi. Aynı mode
 
 - Odalar ayrı ayrı oynanıyor. Bir odaya koşarak girmek ile başından durarak başlamak farklıdır, bu yüzden oda sürelerinin toplamı bölüm süresi sayılmaz.
 - Başlangıç noktası her denemede en çok 12 piksel kayıyor, bunun dışında koşullar hep aynı. Modelin hiç görmediği odalarda ne yapacağı ölçülmedi.
-- Bölümün bitişi yazıldı ama eğitim henüz oraya gelmedi.
+- Bölümün son odası, bitiş alanına girilerek geçiliyor. 1. bölümde başarısı %100.
 - Başka projelerle süre karşılaştırması aynı koşulda yapılmadı.
 
 ## Sırada
 
-1. Kalan odaları öğrenmek.
-2. Bölümü tek seferde baştan sona oynatmak.
+1. `12a` odasını, sonra 2. bölümün odalarını öğrenmek.
+2. 1. bölümü tek seferde baştan sona oynatmak.
 3. Yalnızca hıza çalışan ayrı bir eğitim. Örneğin 5. oda ortalama 5,40 saniyede bitiyor, en iyisi 4,02.
