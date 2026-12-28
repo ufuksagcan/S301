@@ -45,7 +45,8 @@ function Start-Training($resume, $legs) {
     # Bolumler ayri ogrenilir, sonra tek modelde birlestirilir
     $route = '2:start,2:0,2:1,2:d0,2:d7,2:d8,2:d3,2:d3#2,2:d2,2:d0#2,2:1#2,2:0#2,2:3x,2:3,2:4,2:5,2:6,2:7,2:8,2:9,2:10,2:2,2:11,2:12b,2:12,2:13,2:end_0,2:end_1,2:end_2,2:end_3,2:end_4,2:end_3b,2:end_5,2:end_6,bitis'
     $paths = if (Test-Path 'runs\yollar2.json') { ' --paths 2:runs\yollar2.json' } else { '' }
-    $guides = ' --guide yollar\bolum2.json'
+    # Bu bolumde atilma cok daha gerekli, yerden atilmanin bedeli dusuk
+    $guides = ' --guide yollar\bolum2.json --dash-cost 0.1'
   }
   @(
     '@echo off', 'title S301 egitim - kapatma', 'set PYTHONUTF8=1', "cd /d `"$root`"",
