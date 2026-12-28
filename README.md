@@ -86,6 +86,14 @@ Eğitim penceresini gizleme, küçült. Windows gizli pencerede çalışan eğit
 
 Odaları tek tek öğrenen model bölümü tek seferde bitiremez, çünkü odaya hep durarak başlamıştır. `--flow 0.5` denemelerin yarısını bir ya da iki oda önceden başlatır, model asıl odaya oyun sıfırlanmadan koşarak girer.
 
+### Bölümleri tek modelde birleştirme
+
+Her bölümü ayrı bir model öğrenir. `merge` onları tek modelde birleştirir: tek model oyunu oynar, her anda o bölümün öğretmenine benzetilir. Gerçek oyunda henüz denenmedi.
+
+```powershell
+python -m s301 merge --route 1,...,bitis,2:start,...,bitis --teachers 1=bolum1.zip 2=bolum2.zip --resume bolum2.zip --envs 9 --launch "...\Celeste\Celeste.exe" --out runs/birlesik
+```
+
 ### Keşif ödülü
 
 Henüz öğrenilmemiş odalarda az gidilmiş bir yere basmak ya da tutunmak küçük bir ödül getirir, süre cezası da düşüktür. Ödül aynı yere gidildikçe azalır. Hareketli bloğun oyuncuyu taşıdığı ya da fırlattığı yerler ayrıca sayılır. Oda öğrenilince keşif ödülü kapanır, süre cezası artar. Büyüklüğünü `--novelty` belirler.

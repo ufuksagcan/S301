@@ -1,0 +1,109 @@
+"""Bölümleri ayrı ayrı öğrenmiş modelleri (öğretmenleri) tek modelde birleştirir.
+
+Öğrenci oyunu oynar, her anda o bölümün öğretmeninin ne yapacağı da hesaplanır ve öğrenci ona
+benzetilir. Öğrencinin kendisi oynadığı için öğretmenin hiç düşmediği durumlar da öğretilir
+(DAgger, https://arxiv.org/abs/1011.0686). Baştaki denemelerde sık sık öğretmen oynar, çünkü
+öğrenci henüz odaların sonuna varamaz.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict, deque
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from .env import area_of, playable
+from .model import load
+
+ROLLOUT = 512  # bir turda oyun başına hareket
+MEMORY = 8  # son bu kadar turun gözlemleri çalışılır
+BATCH = 1024
+VALUE = 0.02  # odanın puanını tahmin etmenin payı. Sonraki eğitim bu tahmini kullanır
+TEACHER_LEFT = 0.1  # öğretmenin sonuna kadar oynadığı denemelerin oranı
+
+
+def answers(policy, obs: dict) -> tuple[torch.Tensor, torch.Tensor]:
+    """Her tuşun logaritması alınmış olasılıkları yan yana, bir de puan tahmini."""
+    latent_pi, latent_vf = policy.mlp_extractor(policy.extract_features(obs))
+    keys = policy._get_action_dist_from_latent(latent_pi).distribution
+    return torch.cat([key.logits for key in keys], dim=1), policy.value_net(latent_vf).squeeze(-1)
+
+
+def merge(args, envs, out: Path) -> None:
+    """`args.teachers` ("1=dosya", "2=dosya") modellerini `args.resume` modelinden başlayan tek modelde birleştirir."""
+    route = args.route.split(",")
+    rooms = [route[leg] for leg in playable(route)]
+    teachers = {int(area): load(file, device=args.device).policy
+                for area, file in (text.split("=", 1) for text in args.teachers)}
+    missing = {area_of(room, args.area) for room in rooms} - set(teachers)
+    if missing:
+        raise SystemExit(f"Öğretmeni verilmeyen bölüm: {', '.join(map(str, sorted(missing)))}")
+    student = load(args.resume, envs, args.device)
+    student.num_timesteps = args.first_step or 0  # oyun çökünce son kayıttan sürer
+    policy, count = student.policy, envs.num_envs
+    optimizer = torch.optim.Adam(policy.parameters(), lr=args.learning_rate)
+    rng = np.random.default_rng(args.seed)
+    sizes = [int(n) for n in envs.action_space.nvec]
+    results = {room: deque(maxlen=100) for room in rooms}
+    memory: deque = deque(maxlen=MEMORY)
+
+    envs.env_method("set_legs", [1.0] * len(rooms), [True] * len(rooms))
+    obs = envs.reset()
+    area = np.array([area_of(info["room"], args.area) for info in envs.reset_infos])
+    helped = np.ones(count, dtype=bool)
+    saved = student.num_timesteps
+    while student.num_timesteps < args.steps:
+        share = max(1 - student.num_timesteps / (0.3 * args.steps), TEACHER_LEFT)
+        seen = defaultdict(list)
+        policy.set_training_mode(False)
+        for _ in range(ROLLOUT):
+            with torch.no_grad():
+                now = {k: torch.as_tensor(v, device=args.device) for k, v in obs.items()}
+                own, _ = answers(policy, now)
+                goal, worth = torch.empty_like(own), torch.empty(count, device=args.device)
+                for chapter in np.unique(area):
+                    rows = torch.as_tensor(np.flatnonzero(area == chapter), device=args.device)
+                    goal[rows], worth[rows] = answers(teachers[chapter], {k: v[rows] for k, v in now.items()})
+                chosen = torch.where(torch.as_tensor(helped, device=args.device)[:, None], goal, own)
+                keys = [torch.multinomial(part.exp(), 1) for part in chosen.split(sizes, dim=1)]
+            for name, value in now.items():
+                seen[name].append(value.half().cpu())
+            seen["goal"].append(goal.cpu())
+            seen["worth"].append(worth.cpu())
+            obs, _, dones, infos = envs.step(torch.cat(keys, dim=1).cpu().numpy())
+            for i in np.flatnonzero(dones):
+                if not helped[i]:
+                    results[infos[i]["room"]].append(infos[i]["is_success"])
+                area[i] = area_of(envs.reset_infos[i]["room"], args.area)
+                helped[i] = rng.random() < share
+        student.num_timesteps += ROLLOUT * count
+        memory.append({name: torch.cat(parts) for name, parts in seen.items()})
+
+        policy.set_training_mode(True)
+        data = {name: torch.cat([turn[name] for turn in memory]) for name in memory[0]}
+        order, gaps = torch.randperm(len(data["worth"])), []
+        for rows in order.split(BATCH):
+            part = {name: value[rows].float().to(args.device) for name, value in data.items()}
+            own, worth = answers(policy, {"grid": part["grid"], "vec": part["vec"]})
+            gap = (part["goal"].exp() * (part["goal"] - own)).sum(1).mean()
+            loss = gap + VALUE * torch.nn.functional.mse_loss(worth, part["worth"])
+            optimizer.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(policy.parameters(), 0.5)
+            optimizer.step()
+            gaps.append(gap.item())
+
+        rate = {room: float(np.mean(won)) if won else 0.0 for room, won in results.items()}
+        envs.env_method("set_legs", [1.15 - rate[room] for room in rooms], [True] * len(rooms))
+        print(f"{student.num_timesteps} adım, öğretmenden fark {np.mean(gaps):.4f}, öğretmen payı {share:.2f}", flush=True)
+        for chapter in sorted(teachers):
+            text = ", ".join(f"{room} {rate[room]:.2f}" for room in rooms if area_of(room, args.area) == chapter)
+            print(f"  bölüm {chapter}: {text}", flush=True)
+        if student.num_timesteps - saved >= 100_000 or student.num_timesteps >= args.steps:
+            saved = student.num_timesteps
+            student.save(out / f"model_{saved}_steps")
+            student.save(out / "son")
+            args.resume, args.first_step = str(out / "son.zip"), saved
+    print(f"Kaydedildi: {out / 'son.zip'}", flush=True)

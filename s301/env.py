@@ -98,7 +98,7 @@ class CelesteEnv(gym.Env):
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         if seed is None and self._ahead is not None and self.won and self.leg < self._ahead:
-            return self._go_on(), {}
+            return self._go_on(), {"room": self.cfg.route[self.leg]}
         self.leg = 0 if self.cfg.chain else self._pick_leg()
         self._ahead, self.won, self.flowed = None, False, False
         # Ödül düzeni deneme ortasında değişmesin diye baştan seçilir. None: odalar açılıp kapanmıyor
@@ -142,7 +142,7 @@ class CelesteEnv(gym.Env):
             self._places[name] = self._inside() if self.cfg.explore else {}
         self.last = action_of(keys[-1] if keys else 0)
         self._begin()
-        return self._obs(), {}
+        return self._obs(), {"room": self.cfg.route[self.leg]}
 
     def _begin(self) -> None:
         """Denemenin sayaçlarını sıfırlar."""

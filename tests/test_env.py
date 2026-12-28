@@ -948,3 +948,43 @@ def test_watching_goes_on_from_the_room_where_it_died(port, monkeypatch, capsys)
     cli.main()
     out = capsys.readouterr().out
     assert "  6: öldü" in out and "Bitti" in out and out.count("  5: ") == 1
+
+
+def test_two_chapter_models_become_one(port, tmp_path, monkeypatch):
+    from argparse import Namespace
+
+    import torch
+    from stable_baselines3 import PPO
+    from stable_baselines3.common.vec_env import DummyVecEnv
+
+    from s301 import merge
+    from s301.model import Extractor, Policy, load
+
+    torch.set_num_threads(1)
+    torch.manual_seed(0)
+    monkeypatch.setattr(merge, "ROLLOUT", 64)
+    monkeypatch.setattr(merge, "BATCH", 64)
+    route = ["7", c.FINISH, "2:5", "2:6"]
+    envs = DummyVecEnv([lambda: make(serve(), route=route, max_frames=120, flow=0.5) for _ in range(2)])
+    files = []
+    for name, way in (("bir", 2), ("iki", 1)):  # 1. bölümün öğretmeni sağa, 2. bölümünki sola gider
+        teacher = PPO(Policy, envs, n_steps=8, batch_size=8, device="cpu",
+                      policy_kwargs={"features_extractor_class": Extractor, "net_arch": [128, 128]})
+        with torch.no_grad():
+            teacher.policy.action_net.bias[way] += 6
+        teacher.save(tmp_path / name)
+        files.append(str(tmp_path / f"{name}.zip"))
+    args = Namespace(route=",".join(route), area=1, teachers=[f"1={files[0]}", f"2={files[1]}"], resume=files[0],
+                     device="cpu", steps=3000, learning_rate=1e-3, seed=0, first_step=None)
+    merge.merge(args, envs, tmp_path)
+    one = load(str(tmp_path / "son.zip"))
+    for leg, way in ((0, 2), (1, 1)):
+        envs.env_method("set_legs", [float(i == leg) for i in range(2)], [True] * 2)
+        policies = one.policy.get_distribution(one.policy.obs_to_tensor(envs.reset())[0]).distribution
+        assert (policies[0].probs[:, way] > 0.8).all()
+    assert args.first_step == one.num_timesteps >= 3000
+
+    args.teachers = args.teachers[:1]
+    with pytest.raises(SystemExit, match="2"):
+        merge.merge(args, envs, tmp_path)
+    envs.close()

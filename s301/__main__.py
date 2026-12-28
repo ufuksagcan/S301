@@ -179,7 +179,7 @@ def train(args) -> None:
     while True:
         try:
             with opened(args, args.envs):
-                learn(args, out)
+                args.learner(args, out)
             return
         except (GameError, EOFError, OSError) as e:
             if not args.launch or crashes == args.restarts:
@@ -228,6 +228,20 @@ def learn(args, out: Path) -> None:
             args.resume = str(out / "son.zip")
             print(f"Kaydedildi: {args.resume}", flush=True)
         # Çökmüş bir ortam close() cevabı veremez
+        for process in envs.processes:
+            process.terminate()
+
+
+def join(args, out: Path) -> None:
+    """Öğretmen modelleri tek modelde birleştirir."""
+    from stable_baselines3.common.vec_env import SubprocVecEnv
+
+    from .merge import merge
+
+    envs = SubprocVecEnv([make_env(config(args, i), args.fake) for i in range(args.envs)], start_method="spawn")
+    try:
+        merge(args, envs, out)
+    finally:
         for process in envs.processes:
             process.terminate()
 
@@ -376,6 +390,22 @@ def main() -> None:
     p.add_argument("--leap", type=float, default=0.8,
                    help="öğrenilmemiş odada havada atılıp bir engeli aşmanın ödülü, 0 kapatır")
 
+    p.set_defaults(learner=learn)
+
+    p = command("merge", train, "bölümlerin modellerini tek modelde birleştir")
+    p.add_argument("--teachers", nargs="+", required=True, metavar="BÖLÜM=DOSYA", help="her bölümün bitmiş modeli")
+    p.add_argument("--resume", required=True, help="tek modelin başlayacağı kayıt, öğretmenlerden biri olabilir")
+    p.add_argument("--envs", type=int, default=1, help="aynı anda çalışan oyun kopyası")
+    p.add_argument("--steps", type=int, default=3_000_000)
+    p.add_argument("--out", default="runs/birlesik")
+    p.add_argument("--restarts", type=int, default=20)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--device", default="cpu")
+    p.add_argument("--threads", type=int, default=4)
+    p.add_argument("--learning-rate", type=float, default=3e-4)
+    p.add_argument("--flow", type=float, default=0.5, help="önceki odadan koşarak girilen denemelerin oranı")
+    p.set_defaults(learner=join)
+
     p = command("rooms", rooms, "bölümün odalarını ve aralarındaki geçişleri listele")
 
     p = command("search", find_path, "modelin takıldığı odalara yol ara")
@@ -398,7 +428,7 @@ def main() -> None:
 
     args = parser.parse_args()
     try:
-        if args.func is train:
+        if args.func is train:  # merge de aynı döngüyle çalışır
             train(args)
         else:
             if args.func is watch:
