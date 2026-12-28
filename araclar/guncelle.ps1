@@ -5,7 +5,7 @@
 param([string]$Checkpoint = '', [int]$Rooms = 0, [int]$Copies = 10, [switch]$Chapter2)
 $ErrorActionPreference = 'Stop'
 if ($Checkpoint) { $Checkpoint = (Resolve-Path $Checkpoint).Path }
-$commit = 'd34ea09f4dae07e4fd65a3ddfb622c92d606a622'
+$commit = 'ca0f869db9e21d8c61c475383108626ba312160b'
 $base = "https://raw.githubusercontent.com/ufuksagcan/S301/$commit"
 $root = Join-Path $HOME 'Downloads\s301-test\s301-test'
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Celeste'
@@ -13,10 +13,10 @@ $dll = Join-Path $game 'Mods\S301Bridge\bin\S301Bridge.dll'
 $files = @{
   's301/__main__.py'       = '228c502a880635e6b4f0f2c07cfc97cd83f660ed8e3a515e40a4f9772ad2bf9d'
   's301/client.py'         = '6460a29af530528420a5fb4ad4f31ddcffcf5b2b37fd4bd928b537c26e0e65d3'
-  's301/env.py'            = '7a65e6a943d7e7cf73cc98c2899139f8b2fac46a542f4a11a272ac886a1d94d5'
+  's301/env.py'            = 'ea895300f04855acfe0a90d498c0b6e6128366df9624a4b3a0950b2f93a28747'
   's301/fake_game.py'      = '387d9096ac10d6a97eda96516abf8fa9bc7d27e3b0acd8fdb634d4a223039270'
   's301/launch.py'         = 'd19a8b4fd97c56e02011361af92fb287fea1889277df187be5afca7ee200600a'
-  's301/model.py'          = '0c2362a894a48996978cf4f9104be53e26667e57995e31dedeccb64df529111b'
+  's301/model.py'          = '29d1886f29e037aeb048b337a0982408e61668db7f80cba3afea434dc6a0f103'
   's301/navigation.py'     = '6be938f550cab6010837360732a8341c2d1e91c832c86bbc852fadb370a0b07f'
   's301/search.py'         = 'e8db76d2fd74536bdf2dedf3f4760162377091daca9399d11a04774dc1a395ca'
   's301/merge.py'         = '166e78ff0987bfd160ac03d8ac279908cbc3b51868fc9d272c59e86315d38507'
