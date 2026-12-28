@@ -112,7 +112,11 @@ Start-Training $last.FullName $legs
 # The new version must write its first table, otherwise go back
 foreach ($i in 1..40) {
   Start-Sleep 10
-  if ((Test-Path runs\bolum1.err.log) -and (Select-String -Path runs\bolum1.err.log -Pattern 'Traceback' -Quiet)) { break }
+  if ((Test-Path runs\bolum1.err.log) -and (Select-String -Path runs\bolum1.err.log -Pattern 'Traceback' -Quiet)) {
+    # One hanging game is reopened by the training itself. Give up when it ended or had to reopen twice
+    $alive = Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -match '-m s301 train' }
+    if (-not $alive -or (Select-String -Path runs\bolum1.log -Pattern '\(([2-9]|\d\d)/\d+\)' -Quiet)) { break }
+  }
   if ((Test-Path runs\bolum1.log) -and (Select-String -Path runs\bolum1.log -Pattern 'total_timesteps' -Quiet)) { Write-Host 'YENI SURUM CALISIYOR'; exit 0 }
 }
 Write-Host 'Yeni surum baslamadi, eskisine donuluyor'

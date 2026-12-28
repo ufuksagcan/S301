@@ -1194,10 +1194,25 @@ def test_found_paths_become_ordered_ways(tmp_path):
     # Yolun her yerinden başlanır, ilerleme yol boyunca kalan uzunluktur
     env = make(port, route=["6", "7"], start_jitter=0, explore=1.0, paths={"6": path}, guides=guides, ordered={"6"})
     env.reset(seed=0)
-    begins = set()
-    for _ in range(40):
+    begins, sent, step = set(), [], env.game.step
+    env.game.step = lambda *a: sent.append(a) or step(*a)
+    for i in range(40):
         env.reset()
         assert env._begun < 0 and not env.state.dead
         begins.add(round(env.begin))
+    keys = path["tuslar"][:len(env._trails["6"])]
+    sent.clear()
+    results = []
+    for known in (False, True):  # tek tek ve toplu oynatma aynı yere, aynı aralığa götürür
+        if not known:
+            env._trails.clear()
+        for _ in range(2):
+            room, env.state = env._open(tuple(path["basla"]))
+        env._enter(room)
+        assert env._replay(keys)
+        env._enter(room)
+        results.append((env._stage, env.begin, env.state.x, len(sent)))
+        sent.clear()
+    assert results[0][:3] == results[1][:3] and results[1][3] < results[0][3] == len(keys)
     assert len(begins) > 5 and max(begins) <= env._whole + 2
     env.close()

@@ -91,6 +91,7 @@ class CelesteEnv(gym.Env):
         )
         self._fields: dict[tuple, tuple[np.ndarray, np.ndarray | None, float]] = {}  # bkz. guided_map
         self._stage = 0  # `ordered` odada yolun kaçıncı aralığında olunduğu
+        self._trails: dict[str, list[int]] = {}  # oda -> gösterilen yolun her hareketinden sonraki aralık
         self._asked: tuple | None = None  # kalan düğmelerin en son sorulduğu oda ve sayı
         self._goals_left: tuple = ()
         self._platforms: dict[tuple, np.ndarray] = {}
@@ -525,13 +526,22 @@ class CelesteEnv(gym.Env):
 
     def _replay(self, keys: list[int]) -> bool:
         """Yolu, seçilen yere kadar aynı tuşlarla oynar. Böylece hız, atılma hakkı, bloklar birebir aynı olur."""
-        ordered = self.cfg.route[self.leg] in self.cfg.ordered
+        name = self.cfg.route[self.leg]
+        trail = self._trails.setdefault(name, [])
+        # Aralıklar bir kez izlenir. Her tuşu tek tek yollamak uzun yolda eğitimi belirgin yavaşlatıyor
+        ordered = name in self.cfg.ordered and len(trail) < len(keys)
+        if ordered:
+            trail.clear()
         for bits, times in ((k, 1) for k in keys) if ordered else ((k, len(list(same))) for k, same in groupby(keys)):
             self.state = self.game.step(bits, times * self.cfg.frames_per_action)
-            if self.state.dead or self.state.room != room_of(self.cfg.route[self.leg]):
+            if self.state.dead or self.state.room != room_of(name):
+                trail.clear()
                 return False
             if ordered:
                 self.dist = self._distance()
+                trail.append(self._stage)
+        if name in self.cfg.ordered:
+            self._stage = trail[len(keys) - 1]
         return True
 
     def _remember(self, success: bool) -> None:
