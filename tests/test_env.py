@@ -893,3 +893,30 @@ def test_rooms_are_also_entered_running_from_the_room_before(port):
     env.reset()
     assert env.cfg.route[env.leg] == "6"  # önceki oda öğrenilmemişse oradan girilmez
     env.close()
+
+
+def test_watching_goes_on_from_the_room_where_it_died(port, monkeypatch, capsys):
+    from s301 import __main__ as cli, model
+
+    class Runner:
+        tries = 0
+
+        def predict(self, obs, deterministic):
+            # 6. odada ilk seferinde dikene koşar, sonra atlayıp geçer
+            if env[0].cfg.route[env[0].leg] != "6":
+                return np.array([2, 0, 0, 0, 0]), None
+            if env[0].room_frames == 0:
+                Runner.tries += 1
+            if Runner.tries == 1:
+                return np.array([2, 0, 0, 0, 0]), None
+            n = env[0].room_frames // 4
+            keys = [[2, 0, 0, 0, 0]] * 2 + [[2, 0, 1, 0, 0]] * 4 + [[2, 1, 0, 1, 1]]
+            return np.array(keys[n] if n < len(keys) else [2, 1, n % 6 < 3, 0, n < 14]), None
+
+    env = []
+    monkeypatch.setattr(model, "load", lambda _: Runner())
+    monkeypatch.setattr(cli, "open_env", lambda cfg, _: env.append(CelesteEnv(cfg)) or env[0])
+    monkeypatch.setattr(sys, "argv", ["s301", "watch", "x.zip", "--route", "5,6,7", "--port", str(port), "--speed", "50", "--runs", "1"])
+    cli.main()
+    out = capsys.readouterr().out
+    assert "  6: öldü" in out and "Bitti" in out and out.count("  5: ") == 1

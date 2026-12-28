@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import json
+import os
 import re
 import sys
 import time
@@ -104,7 +105,8 @@ def opened(args, count: int = 1):
     if not args.launch:
         return nullcontext()
     from .launch import games
-    return games([args.launch], count, args.port, Path("runs/kayitlar"))
+    # İzleme penceresi eğitimle aynı kayıt klasörünü kullanmasın
+    return games([args.launch], count, args.port, Path("runs/kayitlar") / ("izle" if args.func is watch else ""))
 
 
 def check(args) -> None:
@@ -265,6 +267,57 @@ def evaluate(args) -> None:
     env.close()
 
 
+def watch(args) -> None:
+    """Modeli izlenebilir hızda, rotanın başından sonuna oynatır. Ölünce o odanın başından sürer, bitince başa döner."""
+    from .model import load
+
+    cfg = config(args)
+    cfg.start_jitter = cfg.flow = cfg.explore = 0
+    env = open_env(cfg, args.fake)
+    step, clock = env.game.step, [time.perf_counter()]
+
+    def paced(keys: int, frames: int):
+        """Tuşları kare kare, gerçek zamana uyarak gönderir."""
+        passed, state = 0, None
+        for _ in range(frames):
+            clock[0] = max(clock[0] + 1 / (FPS * args.speed), time.perf_counter() - 0.1)
+            time.sleep(max(clock[0] - time.perf_counter(), 0))
+            before, state = state.room if state else env.state.room, step(keys, 1)
+            passed += state.frames
+            if state.dead or state.completed or state.room != before:
+                break
+        state.frames = passed
+        return state
+
+    env.game.step = paced
+    rooms, runs = env.legs, 0
+    while not args.runs or runs < args.runs:
+        file = Path(args.model)
+        if file.is_dir():  # eğitim sürerken her koşuda en yeni kayıt
+            file = max(file.glob("model_*_steps.zip"), key=lambda f: int(f.stem.split("_")[1]))
+        model = load(str(file))
+        print(f"Model: {file.name}", flush=True)
+        at, deaths, frames, reset = 0, 0, 0, True
+        while at < len(rooms):
+            if reset:
+                env._ahead = None
+                env.set_legs([float(i == at) for i in range(len(rooms))], [True] * len(rooms))
+            obs, _ = env.reset()
+            env._ahead = rooms[-1]  # oda bitince oyun sıfırlanmadan sıradakine geçilir
+            done = False
+            while not done:
+                obs, _, done, _, info = env.step(model.predict(obs, deterministic=args.deterministic)[0])
+            frames += info["frames"]
+            won = info["is_success"]
+            print(f"  {info['room']}: " + (f"{info['frames'] / FPS:.2f} sn" if won else "öldü, odanın başından"), flush=True)
+            reset, deaths = not won, deaths + (not won)
+            at += won
+        runs += 1
+        print(f"Bitti: {frames / FPS:.1f} sn, {deaths} ölüm", flush=True)
+        time.sleep(3 / args.speed)
+    env.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m s301")
     sub = parser.add_subparsers(required=True)
@@ -332,6 +385,12 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, default=Path("runs/yollar.json"))
 
+    p = command("watch", watch, "modelin oynayışını izle")
+    p.add_argument("model", help="model dosyası ya da klasörü, klasörse hep en yeni kayıt oynar")
+    p.add_argument("--speed", type=float, default=1.0, help="1: normal oyun hızı, 0.5: yarısı")
+    p.add_argument("--runs", type=int, default=0, help="kaç kez oynasın, 0: pencere kapanana kadar")
+    p.add_argument("--deterministic", action="store_true", help="rastgelelik olmadan, hep en iyi bildiği hareketle")
+
     p = command("evaluate", evaluate, "modeli ölç")
     p.add_argument("model")
     p.add_argument("--episodes", type=int, default=100)
@@ -342,6 +401,8 @@ def main() -> None:
         if args.func is train:
             train(args)
         else:
+            if args.func is watch:
+                os.environ["S301_DRAW_MS"] = "15"
             with opened(args, getattr(args, "envs", 1)):
                 args.func(args)
     except GameError as e:

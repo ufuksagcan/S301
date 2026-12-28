@@ -11,7 +11,8 @@ namespace Celeste.Mod.S301Bridge;
 /// </summary>
 public class S301BridgeModule : EverestModule {
     private const int DefaultPort = 33010;
-    private const int DrawEveryMs = 100; // eğitimde ekran bu aralıkla çizilir, arada olabildiğince kare işlenir
+    // Eğitimde ekran bu aralıkla çizilir, arada olabildiğince kare işlenir. S301_DRAW_MS ile değişir, izlerken küçüktür
+    private int drawEveryMs = 100;
 
     private static readonly GameTime Frame = new(TimeSpan.Zero, TimeSpan.FromTicks(166667)); // 1/60 sn
 
@@ -21,6 +22,8 @@ public class S301BridgeModule : EverestModule {
     public override void Load() {
         string text = Environment.GetEnvironmentVariable("S301_PORT");
         int port = int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int p) ? p : DefaultPort;
+        text = Environment.GetEnvironmentVariable("S301_DRAW_MS");
+        if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int ms) && ms > 0) drawEveryMs = ms;
         bridge = new Bridge(port);
         runner = new Runner(bridge);
         On.Monocle.Engine.Update += OnUpdate;
@@ -46,7 +49,7 @@ public class S301BridgeModule : EverestModule {
         self.IsFixedTimeStep = false;
         Stopwatch watch = Stopwatch.StartNew();
         while (bridge.Connected) {
-            int left = DrawEveryMs - (int) watch.ElapsedMilliseconds;
+            int left = drawEveryMs - (int) watch.ElapsedMilliseconds;
             if (left <= 0 || !runner.BeforeFrame(left)) return; // komut gelene kadar oyun olduğu yerde bekler
             orig(self, Frame);
             runner.AfterFrame();
