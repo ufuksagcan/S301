@@ -5,25 +5,26 @@
 param([string]$Checkpoint = '', [int]$Rooms = 0, [int]$Copies = 10, [switch]$Chapter2)
 $ErrorActionPreference = 'Stop'
 if ($Checkpoint) { $Checkpoint = (Resolve-Path $Checkpoint).Path }
-$commit = 'ca0f869db9e21d8c61c475383108626ba312160b'
+$commit = 'c2d245796d4993838532b867befb492a1fd2919b'
 $base = "https://raw.githubusercontent.com/ufuksagcan/S301/$commit"
 $root = Join-Path $HOME 'Downloads\s301-test\s301-test'
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Celeste'
 $dll = Join-Path $game 'Mods\S301Bridge\bin\S301Bridge.dll'
 $files = @{
-  's301/__main__.py'       = '228c502a880635e6b4f0f2c07cfc97cd83f660ed8e3a515e40a4f9772ad2bf9d'
+  's301/__main__.py'       = '587612bfc49a39b4eaf6e2467e3df698ccdcc2cc18baa387991cfac784807f83'
   's301/client.py'         = '6460a29af530528420a5fb4ad4f31ddcffcf5b2b37fd4bd928b537c26e0e65d3'
-  's301/env.py'            = 'ea895300f04855acfe0a90d498c0b6e6128366df9624a4b3a0950b2f93a28747'
+  's301/env.py'            = 'f3498040e568f409d05bb771779dac1829a0bdf82b509445de81590843752ce5'
   's301/fake_game.py'      = '387d9096ac10d6a97eda96516abf8fa9bc7d27e3b0acd8fdb634d4a223039270'
   's301/launch.py'         = 'd19a8b4fd97c56e02011361af92fb287fea1889277df187be5afca7ee200600a'
   's301/model.py'          = '29d1886f29e037aeb048b337a0982408e61668db7f80cba3afea434dc6a0f103'
   's301/navigation.py'     = '6be938f550cab6010837360732a8341c2d1e91c832c86bbc852fadb370a0b07f'
-  's301/search.py'         = 'e8db76d2fd74536bdf2dedf3f4760162377091daca9399d11a04774dc1a395ca'
+  's301/search.py'         = 'a5ff9d1d48b6184a185dd8f2acb3e807fa2919384b39f5c0b6693bb5755d5fed'
   's301/merge.py'         = '166e78ff0987bfd160ac03d8ac279908cbc3b51868fc9d272c59e86315d38507'
   's301/progress.py'       = '892f4ca731e8c84a6cfb10625f618daf91c18817d1e84934fb1d3521bb10847a'
   'yollar/bolum1.json'     = '3e680a2ee4e3f989bd0954551519b9ba3f33f91c2268a447cea8e46d3fa28a85'
   'yollar/bolum2.json'     = 'dcf5a5d9876a23a69bf0bfe68117d8b64a311faebdeba1b7262120bb6ce5bdda'
-  'mod/bin/S301Bridge.dll' = '9c2904e2097137516df65a0f90216add52b0051e0160f4b02bfe0a72ae8fd854'
+  'yollar/bolum3.json'     = '3d4eb791bd9d5370d1c92c88d88c809d8673cc0c92d85d034a74ec9a538655da'
+  'mod/bin/S301Bridge.dll' = '230e23854ba923f482e7bceddcaa2c2b90fbf304146992c875c3aabd714aed79'
 }
 Set-Location $root
 $new = Join-Path $root "indirilen-$($commit.Substring(0,7))"
