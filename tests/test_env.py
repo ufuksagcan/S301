@@ -294,3 +294,54 @@ def test_new_places_pay_less_each_time_and_nothing_once_learned(port):
     learned = walk(env)
     assert first > second > learned  # öğrenilince keşif biter, süre daha pahalı olur
     env.close()
+
+
+def test_moving_blocks_show_their_speed(port):
+    env = make(port)
+    env.reset(seed=0)
+    s = env.state
+    s.entities = [[c.SOLID, s.x - 12, s.y, 24, 8, 0, -120]]
+    s.riding, s.ly = True, -120
+    obs = env._obs()
+    assert obs["grid"][6].min() == pytest.approx(-0.5) and not obs["grid"][5].any()
+    assert obs["vec"][-3:].tolist() == [1, 0, -0.5]
+    env.close()
+
+
+def test_older_models_keep_what_they_learned(tmp_path):
+    import gymnasium as gym
+    from stable_baselines3 import PPO
+    from stable_baselines3.common.vec_env import DummyVecEnv
+    from s301.model import Extractor, load
+
+    class Shape(gym.Env):
+        def __init__(self, channels, vec):
+            self.observation_space = gym.spaces.Dict(
+                grid=gym.spaces.Box(-1, 1, (channels, 21, 21), np.float32), vec=gym.spaces.Box(-5, 5, (vec,), np.float32))
+            self.action_space = gym.spaces.MultiDiscrete([3, 3, 2, 2, 2])
+
+    kwargs = {"features_extractor_class": Extractor, "net_arch": [16]}
+    old = PPO("MultiInputPolicy", DummyVecEnv([lambda: Shape(5, 22)]), policy_kwargs=kwargs, device="cpu", seed=0)
+    old.num_timesteps = 123
+    old.save(tmp_path / "eski")
+    new = load(str(tmp_path / "eski"), DummyVecEnv([lambda: Shape(7, 25)]))
+    assert new.num_timesteps == 123
+    rng = np.random.default_rng(0)
+    grid, vec = rng.random((8, 7, 21, 21), np.float32), rng.random((8, 25), np.float32)
+    a, _ = old.predict({"grid": grid[:, :5], "vec": vec[:, :22]}, deterministic=True)
+    b, _ = new.predict({"grid": grid, "vec": vec}, deterministic=True)
+    assert (a == b).all()
+
+
+def test_being_carried_by_a_block_counts_as_new(port):
+    env = make(port, route=["2", "3"], reward=Reward(novelty=0.3))
+    env.reset(seed=0)
+    s = env.state
+    assert env._novelty() == 0  # başlangıçta durulan yer
+    s.riding, s.ly = True, -200
+    assert env._novelty() == pytest.approx(0.3)
+    s.ground = False  # bloktan zıpladı, hızı hâlâ üzerinde
+    assert env._novelty() == pytest.approx(0.3)
+    s.ly = 0
+    assert env._novelty() == 0
+    env.close()

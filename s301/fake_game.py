@@ -217,7 +217,7 @@ class FakeGame:
         return {
             "type": "state", "room": self.room.name, "x": x, "y": y, "vx": self.vx, "vy": self.vy,
             "stamina": self.stamina, "dashes": self.dashes, "ground": self.ground, "facing": self.facing,
-            "st": self.st, "dead": self.dead, "completed": False, "frames": frames, "entities": near,
+            "st": self.st, "riding": False, "lx": 0, "ly": 0, "dead": self.dead, "completed": False, "frames": frames, "entities": near,
         }
 
     def handle(self, line: str) -> list[dict]:

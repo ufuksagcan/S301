@@ -31,6 +31,7 @@ public sealed class Runner {
     private bool reloading;
     private KeyboardState keys;
     private readonly Stopwatch resetTime = new();
+    private readonly Dictionary<Entity, Vector2> before = new(); // hareketli katıların son kareden önceki yeri
 
     public Runner(Bridge bridge) => this.bridge = bridge;
 
@@ -50,7 +51,16 @@ public sealed class Runner {
                 Fail(e.Message);
             }
         }
+        RememberSolids();
         return true;
+    }
+
+    private void RememberSolids() {
+        before.Clear();
+        if (Engine.Scene is not Level level) return;
+        foreach (Entity e in level.Tracker.GetEntities<Solid>()) {
+            if (e is not SolidTiles) before[e] = e.Position;
+        }
     }
 
     public void AfterFrame() {
@@ -234,13 +244,15 @@ public sealed class Runner {
         .Add("ground", p != null && !dead && p.OnGround())
         .Add("facing", p == null ? 0 : (int) p.Facing)
         .Add("st", p?.StateMachine.State ?? 0)
+        .Add("riding", !dead && p != null && level.Tracker.GetEntities<Solid>().Any(s => s is not SolidTiles && p.IsRiding((Solid) s)))
+        .Add("lx", p?.LiftSpeed.X ?? 0).Add("ly", p?.LiftSpeed.Y ?? 0)
         .Add("dead", dead)
         .Add("completed", level == null || level.Completed)
         .Add("frames", done)
         .Raw("entities", p == null ? "[]" : Entities(level, p.Position))
         .ToString();
 
-    private static string RoomMessage(Level level) {
+    private string RoomMessage(Level level) {
         LevelData data = level.Session.LevelData;
         Rectangle b = data.Bounds;
         SolidTiles solids = level.SolidTiles;
@@ -270,14 +282,15 @@ public sealed class Runner {
     private static Json Bounds(Json json, Rectangle r) =>
         json.Add("x", r.X).Add("y", r.Y).Add("w", r.Width).Add("h", r.Height);
 
-    /// <summary>Nesnelerin [tür, x, y, en, boy] listesi. `near` verilirse yalnızca yakındakiler.</summary>
-    private static string Entities(Level level, Vector2? near) {
+    /// <summary>Nesnelerin [tür, x, y, en, boy, yatay hız, dikey hız] listesi. `near` verilirse yalnızca yakındakiler.</summary>
+    private string Entities(Level level, Vector2? near) {
         List<string> list = new();
         void Add(int kind, Entity e, Collider c) {
             if (!e.Collidable || c == null) return;
             float x = e.X + c.Left, y = e.Y + c.Top;
             if (near is { } n && (x > n.X + Near || x + c.Width < n.X - Near || y > n.Y + Near || y + c.Height < n.Y - Near)) return;
-            list.Add($"[{kind},{Json.Number(x)},{Json.Number(y)},{Json.Number(c.Width)},{Json.Number(c.Height)}]");
+            Vector2 speed = before.TryGetValue(e, out Vector2 old) ? (e.Position - old) * 60f : Vector2.Zero;
+            list.Add($"[{kind},{Json.Number(x)},{Json.Number(y)},{Json.Number(c.Width)},{Json.Number(c.Height)},{Json.Number(speed.X)},{Json.Number(speed.Y)}]");
         }
         foreach (Entity e in level.Tracker.GetEntities<Solid>()) {
             if (e is not SolidTiles) Add(Solid, e, e.Collider);

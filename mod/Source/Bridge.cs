@@ -66,7 +66,7 @@ public sealed class Bridge : IDisposable {
                 UTF8Encoding utf8 = new(false);
                 c.Writer = new StreamWriter(c.Tcp.GetStream(), utf8);
                 using StreamReader reader = new(c.Tcp.GetStream(), utf8);
-                c.Writer.Write("{\"type\":\"hello\",\"protocol\":1}\n");
+                c.Writer.Write("{\"type\":\"hello\",\"protocol\":2}\n");
                 c.Writer.Flush();
                 client = c;
                 while (reader.ReadLine() is { } line) c.Commands.Add(line);

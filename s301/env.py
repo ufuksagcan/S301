@@ -11,8 +11,9 @@ from . import client as c
 from .navigation import TILE, distance_field, paint, solid_grid
 
 GRID = 21  # modelin gördüğü kare alanın kenarı, karo cinsinden
-CHANNELS = 5  # katı, tehlike, tek yönlü platform, diğer nesne, çıkışa uzaklık
-VEC = 22
+# katı, tehlike, tek yönlü platform, diğer nesne, çıkışa uzaklık, bloğun yatay ve dikey hızı
+CHANNELS = 7
+VEC = 25
 
 
 @dataclass
@@ -62,7 +63,7 @@ class CelesteEnv(gym.Env):
         self._begun: list = [0, 0, 0, 0]
         self._leg_odds: np.ndarray | None = None  # None: bütün odalar eşit
         self._learned: list[bool] = []  # öğrenilen odalarda keşif ödülü verilmez
-        self._visits: dict[str, dict[tuple[int, int], int]] = {}
+        self._visits: dict[str, dict[tuple, int]] = {}
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
@@ -87,7 +88,7 @@ class CelesteEnv(gym.Env):
         if name not in self._starts and self.from_start:
             self._starts[name] = self._find_starts(room)
             self._ground[name] = self._grounds() if self.cfg.explore else []
-        self._seen: set[tuple[str, int, int]] = set()
+        self._seen: set[tuple] = set()
         self._novelty()  # başlangıç karosu ödül getirmez
         self.last = np.zeros(5, dtype=np.int64)
         self.frames = self.room_frames = 0
@@ -107,14 +108,18 @@ class CelesteEnv(gym.Env):
     def _novelty(self) -> float:
         """Bu denemede ilk kez ulaşılan yerin ödülü. Yer önceki denemelerde ne kadar az görüldüyse o kadar büyük.
 
-        Havada geçilen yerler sayılmaz, yoksa uçuruma atlamak da keşif olurdu.
+        Havada geçilen yerler sayılmaz, yoksa uçuruma atlamak da keşif olurdu. Hareketli bloğun
+        taşıdığı ve fırlattığı yerler ise ayrıca sayılır, model bloğu kullanmayı böyle keşfeder.
         """
         scale = self.cfg.reward.novelty
         if not scale or self.learned:
             return 0.0
-        if not self.state.ground and self.state.st != 1:  # 1: duvara tutunma
+        s = self.state
+        standing = s.ground or s.st == 1  # 1: duvara tutunma
+        carried = abs(s.lx) + abs(s.ly) > 60
+        if not standing and not carried:
             return 0.0
-        cell = self._cell()
+        cell = (*self._cell(), standing, carried)
         if (self.room.name, *cell) in self._seen:
             return 0.0
         self._seen.add((self.room.name, *cell))
@@ -199,9 +204,11 @@ class CelesteEnv(gym.Env):
         """Odada çıkışa yolu olan, durulabilecek yerler: [x, y, bitirme, deneme]."""
         danger = np.zeros_like(self.solid)
         paint(danger, self.room.entities, c.HAZARD, self.room.x, self.room.y)
-        paint(danger, self.room.entities, c.SOLID, self.room.x, self.room.y)
-        free = ~self.solid & ~danger & np.isfinite(self.field)
-        rows, cols = np.nonzero(self.floor[2:] & free[1:-1] & free[:-2])
+        blocks = np.zeros_like(self.solid)
+        paint(blocks, self.room.entities, c.SOLID, self.room.x, self.room.y)
+        free = ~self.solid & ~danger & ~blocks & np.isfinite(self.field)
+        # Hareketli blokların üstü de sayılır: oda yeni açıldığında yerlerindedirler
+        rows, cols = np.nonzero((self.floor | blocks)[2:] & free[1:-1] & free[:-2])
         return [[self.room.x + k * TILE + 4, self.room.y + (r + 2) * TILE, 0, 0] for r, k in zip(rows, cols)]
 
     def _pick_ground(self, name: str) -> tuple[float, float]:
@@ -259,6 +266,9 @@ class CelesteEnv(gym.Env):
         for kind in (c.SOLID, c.HAZARD, c.JUMPTHRU, c.OTHER):
             paint(grid[kind], s.entities, kind, x0, y0, 1)
         away = window(self.field, r - half, col - half, np.inf) - self.dist
+        moving = [e for e in s.entities if any(e[5:])]
+        for axis in (5, 6):  # hem listedeki yeri hem kanalın numarası
+            paint(grid[axis], moving, c.SOLID, x0, y0, lambda e: np.clip(e[axis] / 240, -1, 1))
         grid[4] = np.clip(np.nan_to_num(away, posinf=20, neginf=-20), -20, 20) / 20
 
         h, v = self.last[0], self.last[1]
@@ -269,6 +279,7 @@ class CelesteEnv(gym.Env):
             s.st == 0, s.st == 1, s.st == 2, s.st > 2,
             h == 1, h == 2, v == 1, v == 2, *self.last[2:],
             self.dist / 50, self.room_frames / self.cfg.max_frames, 1,
+            s.riding, s.lx / 240, s.ly / 240,  # yeni özellikler sona eklenir, eski modeller öyle taşınır
         ], dtype=np.float32)
         return {"grid": grid, "vec": np.clip(vec, -5, 5)}
 

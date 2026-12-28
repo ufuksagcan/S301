@@ -15,13 +15,13 @@ import json
 import socket
 from dataclasses import dataclass
 
-PROTOCOL = 1
+PROTOCOL = 2
 BASE_PORT = 33010
 FPS = 60
 
 LEFT, RIGHT, UP, DOWN, JUMP, DASH, GRAB = (1 << i for i in range(7))
 
-# state/room mesajlarındaki dikdörtgenlerin türleri
+# state/room mesajlarındaki [tür, x, y, en, boy, yatay hız, dikey hız] dikdörtgenlerinin türleri
 SOLID, HAZARD, JUMPTHRU, OTHER = range(4)
 
 
@@ -54,6 +54,9 @@ class State:
     ground: bool
     facing: int
     st: int
+    riding: bool  # hareket edebilen bir bloğun üstünde ya da ona tutunuyor
+    lx: float  # taşıyan bloğun hızı, zıplayınca oyuncuya eklenir
+    ly: float
     dead: bool
     completed: bool
     frames: int

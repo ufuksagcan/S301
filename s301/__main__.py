@@ -153,14 +153,14 @@ def learn(args, out: Path) -> None:
     from stable_baselines3.common.callbacks import CheckpointCallback
     from stable_baselines3.common.vec_env import SubprocVecEnv
 
-    from .model import Extractor
+    from .model import Extractor, load
     from .progress import Progress
 
     envs = SubprocVecEnv([make_env(config(args, i), args.fake) for i in range(args.envs)], start_method="spawn")
     model = None
     try:
         if args.resume:
-            model = PPO.load(args.resume, env=envs, device=args.device)
+            model = load(args.resume, envs, args.device)
             model.ent_coef = args.entropy
         else:
             model = PPO(
@@ -190,10 +190,10 @@ def learn(args, out: Path) -> None:
 
 
 def evaluate(args) -> None:
-    from stable_baselines3 import PPO
+    from .model import load
 
     env = open_env(config(args), args.fake)
-    model = PPO.load(args.model, device="cpu")
+    model = load(args.model)
     print(report(play(env, lambda o: model.predict(o, deterministic=True)[0], args.episodes)))
     env.close()
 

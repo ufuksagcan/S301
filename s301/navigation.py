@@ -20,14 +20,15 @@ def solid_grid(room: Room) -> np.ndarray:
 
 
 def paint(grid: np.ndarray, rects, kind: int, x0: float, y0: float, value=True) -> None:
-    """`kind` türündeki dikdörtgenlerin değdiği karoları işaretler."""
+    """`kind` türündeki dikdörtgenlerin değdiği karoları işaretler. `value` dikdörtgenden hesaplanabilir."""
     h, w = grid.shape
-    for k, x, y, rw, rh in rects:
+    for rect in rects:
+        k, x, y, rw, rh = rect[:5]
         if k != kind:
             continue
         c0, r0 = int((x - x0) // TILE), int((y - y0) // TILE)
         c1, r1 = int(-(-(x + rw - x0) // TILE)), int(-(-(y + rh - y0) // TILE))
-        grid[max(r0, 0):max(min(r1, h), 0), max(c0, 0):max(min(c1, w), 0)] = value
+        grid[max(r0, 0):max(min(r1, h), 0), max(c0, 0):max(min(c1, w), 0)] = value(rect) if callable(value) else value
 
 
 def exit_cells(room: Room, target: str) -> list[tuple[int, int]]:

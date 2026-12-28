@@ -65,11 +65,13 @@ python -m s301 train --route 1,2,3 --unlock 0.7 --envs 8 --launch "...\Celeste\C
 
 `--launch` ile açılan oyunlardan biri çökerse eğitim hepsini yeniden açar ve kaldığı yerden sürer.
 
+`--resume` ile verilen model daha küçük bir gözlemle eğitilmişse öğrendikleri korunarak yeni ağa taşınır.
+
 Eğitim penceresini gizleme, küçült. Windows gizli pencerede çalışan eğitimi çok yavaşlatıyor.
 
 ### Keşif ödülü
 
-Henüz öğrenilmemiş odalarda az gidilmiş bir yere basmak ya da tutunmak küçük bir ödül getirir, süre cezası da düşüktür. Ödül aynı yere gidildikçe azalır. Oda öğrenilince keşif ödülü kapanır, süre cezası artar. Büyüklüğünü `--novelty` belirler.
+Henüz öğrenilmemiş odalarda az gidilmiş bir yere basmak ya da tutunmak küçük bir ödül getirir, süre cezası da düşüktür. Ödül aynı yere gidildikçe azalır. Hareketli bloğun oyuncuyu taşıdığı ya da fırlattığı yerler ayrıca sayılır. Oda öğrenilince keşif ödülü kapanır, süre cezası artar. Büyüklüğünü `--novelty` belirler.
 
 ## Nasıl çalışıyor
 
