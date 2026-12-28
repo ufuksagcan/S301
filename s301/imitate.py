@@ -3,7 +3,8 @@
 Yalnızca ödülle öğrenen model uzun bir odada doğru tuş dizisini kendi bulana kadar saatler geçiyor. Oysa
 `search` bir yolu dakikalar içinde, insan kaydı kullanmadan, kendi denemeleriyle buluyor. Burada her turda
 model o yoldaki hareketlere biraz yaklaştırılır, gerisini yine ödülle öğrenir (DAPG benzeri,
-https://arxiv.org/abs/1709.10087). Oda öğrenilince örnek bırakılır, model daha hızlısını bulmakta serbesttir.
+https://arxiv.org/abs/1709.10087). Yalnız ezberlemek yetmiyor: yoldan biraz sapan model ne yapacağını bilmez.
+Model odayı geçmeye başlayınca örnek bırakılır, daha hızlısını bulmakta serbesttir.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ BATCHES = 40  # her turdan sonra bu kadar küçük güncelleme. 4 iken deneme oy
 BATCH = 256
 RATE = 3e-4
 ENOUGH = 0.9  # tuşa bu olasılıkla basılıyorsa daha fazla zorlanmaz, denemeye yer kalsın
+OWN = 0.3  # odayı bu kadar geçebilen model kendi yolunu bulmuştur, başka yolun tuşları onu bozuyor
 KEEP = 1.0  # son turda oynanan yerlerdeki davranışın değişmemesinin ağırlığı
 AHEAD = 2  # sırada bekleyen bu kadar odanın yolu da önceden gösterilir
 
@@ -43,7 +45,11 @@ class Imitate(BaseCallback):
     def wanted(self) -> list[str]:
         p = self.progress
         return [room for i, room in enumerate(p.rooms[:p.legs + AHEAD])
-                if room in self.shown and (i >= p.legs or not p._learned(room))]
+                if i >= p.focus and room in self.shown and (i >= p.legs or not p._learned(room) and not self._passes(room))]
+
+    def _passes(self, room: str) -> bool:
+        tries = self.progress.recent[room]
+        return len(tries) == tries.maxlen and self.progress._rate(room) >= OWN
 
     def _on_rollout_end(self) -> None:
         played = self.model.rollout_buffer.observations

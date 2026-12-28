@@ -1,4 +1,5 @@
-# Continues the training from the newest saved model, with the options of the last start.
+# Continues the training from the newest saved model, with the options of the last start. Works after the
+# computer was switched off too, and needs no internet. If arama.bat exists, the path search continues as well.
 $root = Split-Path $PSScriptRoot
 Set-Location $root
 if (Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -match '-m s301 train' }) {
@@ -7,7 +8,13 @@ if (Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and 
 if (-not (Get-Process steam -ErrorAction SilentlyContinue)) { Write-Host 'Once Steam acik olmali.'; Start-Sleep 6; exit 1 }
 $bat = Join-Path $root 'egitim.bat'
 $number = { [long]($_.BaseName -replace '\D', '') }
-$last = Get-ChildItem runs\bolum1\model_*_steps.zip -ErrorAction SilentlyContinue | Sort-Object $number | Select-Object -Last 1
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$whole = {
+  # The last file is cut short when the computer goes off while it is being written
+  try { $zip = [IO.Compression.ZipFile]::OpenRead($_.FullName); $n = $zip.Entries.Count; $zip.Dispose(); $n -gt 0 } catch { $false }
+}
+$last = Get-ChildItem runs\bolum1\model_*_steps.zip -ErrorAction SilentlyContinue |
+  Sort-Object $number -Descending | Where-Object $whole | Select-Object -First 1
 $text = Get-Content $bat -Encoding Default
 if ($last) {
   # The old run is moved away, so that its log is kept
@@ -21,5 +28,10 @@ if ($last) {
   $text | Set-Content $bat -Encoding Default
 }
 Start-Process $bat -WindowStyle Minimized
+$search = Join-Path $root 'arama.bat'
+if ((Test-Path $search) -and -not (Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -match '-m s301 search|arama\w*\.py' })) {
+  Start-Sleep 90  # the games of the training open first
+  Start-Process $search -WindowStyle Minimized
+}
 Write-Host 'Egitim kaldigi yerden basladi. Oyun pencereleri bir iki dakikada acilir.'
 Start-Sleep 5

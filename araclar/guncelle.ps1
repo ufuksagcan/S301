@@ -1,8 +1,9 @@
 # Installs one tested version and continues training. Needs internet only for the first step.
 # -Checkpoint: continue from this file (in a folder of an earlier run) instead of the newest one.
 # -Rooms: number of open rooms. -Copies: number of games.
+# -Focus: the first N rooms are left to a frozen model and not played.
 # -Chapter2: train chapter 2 alone, starting from the finished chapter 1 model given with -Checkpoint.
-param([string]$Checkpoint = '', [int]$Rooms = 0, [int]$Copies = 10, [switch]$Chapter2)
+param([string]$Checkpoint = '', [int]$Rooms = 0, [int]$Copies = 10, [switch]$Chapter2, [int]$Focus = 0)
 $ErrorActionPreference = 'Stop'
 if ($Checkpoint) { $Checkpoint = (Resolve-Path $Checkpoint).Path }
 $commit = '60ed88f23eb057139a6454856b6736a9f01497ec'
@@ -52,6 +53,7 @@ function Start-Training($resume, $legs) {
     # Arama yolunun gectigi noktalar varsa uzun odalarda ilerleme onlarin sirasiyla olculur
     $ordered = if (Test-Path 'runs\sirali2.json') { ' runs\sirali2.json' } else { '' }
     $guides = " --guide yollar\bolum2.json$ordered --dash-cost 0.1"
+    if ($Focus) { $guides += " --focus $Focus --patience 750000" }
   }
   @(
     '@echo off', 'title S301 egitim - kapatma', 'set PYTHONUTF8=1', "cd /d `"$root`"",

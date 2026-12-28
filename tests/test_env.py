@@ -1253,7 +1253,31 @@ def test_found_keys_are_shown_until_the_room_is_learned(tmp_path):
 
     first = likely()
     model.learn(128 * 40, callback=[progress, shown])
+    progress.recent["6"].clear()
+    progress.learned.discard("6")
     assert likely() > first + 0.1 and shown.wanted() == ["6"]
-    progress.recent["6"].extend([(True, 0)] * 100)
+    progress.recent["6"].extend([(i < 40, 0) for i in range(100)])
     assert shown.wanted() == []
     envs.close()
+
+
+def test_focus_leaves_the_known_rooms_to_a_frozen_model():
+    from s301.merge import assign
+    from s301.progress import Progress
+
+    class Env:
+        def env_method(self, name, weights, learned):
+            self.weights, self.known = weights, learned
+
+    p = Progress(["a", "b", "c", "d", "e", "bitis"], 0.7, legs=2, focus=2)
+    p._init_callback()
+    p.model = type("Model", (), {"get_env": lambda self: env, "num_timesteps": 0})()
+    env = Env()
+    assert p.legs == 3 and p.learned == {"a", "b"}
+    p.recent["c"].extend([(True, 0)] * 100)
+    p._share()
+    assert env.weights[:2] == [0, 0] and env.weights[2] > 0 and env.known == [True, True, True]
+
+    rooms = ["1", "end", "2:a", "2:b", "2:c"]
+    who, files = assign(rooms, ["1=x.zip", "2=y.zip", "2:b..2:c=z.zip"], 1)
+    assert files == ["x.zip", "y.zip", "z.zip"] and [who[r] for r in rooms] == [0, 0, 1, 2, 2]

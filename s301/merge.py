@@ -31,15 +31,30 @@ def answers(policy, obs: dict) -> tuple[torch.Tensor, torch.Tensor]:
     return torch.cat([key.logits for key in keys], dim=1), policy.value_net(latent_vf).squeeze(-1)
 
 
+def assign(rooms: list[str], texts: list[str], area: int) -> tuple[dict[str, int], list[str]]:
+    """Her odanın öğretmeninin numarası ve öğretmenlerin dosyaları. "2=dosya" bölümün hepsi, "2:7..2:end_6=dosya" aralık."""
+    who, files = {}, []
+    for text in texts:
+        part, file = text.split("=", 1)
+        if ".." in part:
+            first, last = (rooms.index(name) for name in part.split(".."))
+            mine = rooms[first:last + 1]
+        else:
+            mine = [room for room in rooms if area_of(room, area) == int(part)]
+        who |= {room: len(files) for room in mine}
+        files.append(file)
+    return who, files
+
+
 def merge(args, envs, out: Path) -> None:
-    """`args.teachers` ("1=dosya", "2=dosya") modellerini `args.resume` modelinden başlayan tek modelde birleştirir."""
+    """`args.teachers` ("1=dosya", "2=dosya", "2:7..2:end_6=dosya") modellerini `args.resume` modelinden başlayan tek modelde birleştirir."""
     route = args.route.split(",")
     rooms = [route[leg] for leg in playable(route)]
-    teachers = {int(area): load(file, device=args.device).policy
-                for area, file in (text.split("=", 1) for text in args.teachers)}
-    missing = {area_of(room, args.area) for room in rooms} - set(teachers)
+    who, files = assign(rooms, args.teachers, args.area)
+    missing = [room for room in rooms if room not in who]
     if missing:
-        raise SystemExit(f"Öğretmeni verilmeyen bölüm: {', '.join(map(str, sorted(missing)))}")
+        raise SystemExit(f"Öğretmeni verilmeyen oda: {', '.join(missing)}")
+    teachers = [load(file, device=args.device).policy for file in files]
     student = load(args.resume, envs, args.device)
     student.num_timesteps = args.first_step or 0  # oyun çökünce son kayıttan sürer
     policy, count = student.policy, envs.num_envs
@@ -51,7 +66,7 @@ def merge(args, envs, out: Path) -> None:
 
     envs.env_method("set_legs", [1.0] * len(rooms), [True] * len(rooms))
     obs = envs.reset()
-    area = np.array([area_of(info["room"], args.area) for info in envs.reset_infos])
+    guide = np.array([who[info["room"]] for info in envs.reset_infos])  # her oyunun o andaki öğretmeni
     helped = np.ones(count, dtype=bool)
     saved = student.num_timesteps
     while student.num_timesteps < args.steps:
@@ -63,9 +78,9 @@ def merge(args, envs, out: Path) -> None:
                 now = {k: torch.as_tensor(v, device=args.device) for k, v in obs.items()}
                 own, _ = answers(policy, now)
                 goal, worth = torch.empty_like(own), torch.empty(count, device=args.device)
-                for chapter in np.unique(area):
-                    rows = torch.as_tensor(np.flatnonzero(area == chapter), device=args.device)
-                    goal[rows], worth[rows] = answers(teachers[chapter], {k: v[rows] for k, v in now.items()})
+                for teacher in np.unique(guide):
+                    rows = torch.as_tensor(np.flatnonzero(guide == teacher), device=args.device)
+                    goal[rows], worth[rows] = answers(teachers[teacher], {k: v[rows] for k, v in now.items()})
                 chosen = torch.where(torch.as_tensor(helped, device=args.device)[:, None], goal, own)
                 keys = [torch.multinomial(part.exp(), 1) for part in chosen.split(sizes, dim=1)]
             for name, value in now.items():
@@ -76,7 +91,7 @@ def merge(args, envs, out: Path) -> None:
             for i in np.flatnonzero(dones):
                 if not helped[i]:
                     results[infos[i]["room"]].append(infos[i]["is_success"])
-                area[i] = area_of(envs.reset_infos[i]["room"], args.area)
+                guide[i] = who[envs.reset_infos[i]["room"]]
                 helped[i] = rng.random() < share
         student.num_timesteps += ROLLOUT * count
         memory.append({name: torch.cat(parts) for name, parts in seen.items()})
@@ -98,7 +113,7 @@ def merge(args, envs, out: Path) -> None:
         rate = {room: float(np.mean(won)) if won else 0.0 for room, won in results.items()}
         envs.env_method("set_legs", [1.15 - rate[room] for room in rooms], [True] * len(rooms))
         print(f"{student.num_timesteps} adım, öğretmenden fark {np.mean(gaps):.4f}, öğretmen payı {share:.2f}", flush=True)
-        for chapter in sorted(teachers):
+        for chapter in sorted({area_of(room, args.area) for room in rooms}):
             text = ", ".join(f"{room} {rate[room]:.2f}" for room in rooms if area_of(room, args.area) == chapter)
             print(f"  bölüm {chapter}: {text}", flush=True)
         if student.num_timesteps - saved >= 100_000 or student.num_timesteps >= args.steps:

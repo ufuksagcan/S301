@@ -16,6 +16,7 @@ HEALTHY = 0.85  # öğrenilmiş odaların hepsi bu başarıdayken model "sağlam
 BROKEN = 0.3  # öğrenilmiş bir oda bunun altına düşerse bozulmuş sayılır
 BROKEN_STEPS = 400_000  # bu kadar adımda toparlanmazsa sağlam modele dönülür
 STUCK_LIMIT = 3  # aynı anda en çok bu kadar öğrenilmemiş oda açık durur
+FOCUS_LIMIT = 5  # `focus` ile korunacak eski oda azdır, daha çoğu birlikte çalışılabilir
 
 
 class Progress(BaseCallback):
@@ -29,14 +30,18 @@ class Progress(BaseCallback):
 
     Öğrenilmiş odaların hepsi iyiyken modelin bir kopyası saklanır. Bir oda bozulur ve
     toparlanmazsa eğitim kendiliğinden o kopyaya döner. `out` verilirse kopya diske de yazılır.
+
+    `focus` verilirse rotanın ilk `focus` odası çalışılmaz ve unutulabilir: onları daha önce dondurulmuş bir
+    model bilir, `merge` ikisini birleştirir. Oda çoğaldıkça zamanın çoğu bilinen odaların tekrarına gidiyordu.
     """
 
     def __init__(self, route: list[str], unlock: float | None = None, legs: int = 1, patience: int = 1_500_000,
-                 out: Path | None = None):
+                 out: Path | None = None, focus: int = 0):
         super().__init__()
         self.out = out
         self.rooms = [route[i] for i in playable(route)]
-        self.unlock, self.legs, self.patience = unlock, legs, patience
+        self.unlock, self.legs, self.patience = unlock, max(legs, focus + 1), patience
+        self.focus = focus
 
     def _on_training_start(self) -> None:
         self.opened = self.num_timesteps
@@ -52,7 +57,7 @@ class Progress(BaseCallback):
         self.no_dash = defaultdict(lambda: deque(maxlen=WINDOW))  # ölürken atılma hakkı bitmiş miydi
         self.dashes = defaultdict(lambda: deque(maxlen=WINDOW))  # baştan başlayan denemeler: (atılma sayısı, ilk atılmanın karesi)
         self.flowed = defaultdict(lambda: deque(maxlen=WINDOW))  # önceki odadan koşarak girilen denemeler
-        self.learned: set[str] = set()
+        self.learned: set[str] = set(self.rooms[:self.focus])
         self.healthy: tuple[frozenset, dict, dict] | None = None  # odalar, ağ, eniyileyici
         self.broken: dict[str, int] = {}  # oda -> bozulduğu adım
 
@@ -104,10 +109,10 @@ class Progress(BaseCallback):
         self._protect()
         newest = self.rooms[self.legs - 1]
         learned = self._learned(newest)
-        waiting = sum(not self._learned(room) for room in self.rooms[:self.legs])
-        stuck = self.num_timesteps - self.opened >= self.patience and waiting < STUCK_LIMIT
+        waiting = sum(not self._learned(room) for room in self.rooms[self.focus:self.legs])
+        stuck = self.num_timesteps - self.opened >= self.patience and waiting < (FOCUS_LIMIT if self.focus else STUCK_LIMIT)
         # Eskiler gerilerken yeni oda açılırsa unutma hızlanıyor
-        steady = all(self._rate(room) >= self.unlock for room in self.rooms[:self.legs] if room in self.learned)
+        steady = all(self._rate(room) >= self.unlock for room in self.rooms[self.focus:self.legs] if room in self.learned)
         if (learned or stuck) and steady and self.legs < len(self.rooms):
             self.legs += 1
             self.opened = self.num_timesteps
@@ -128,7 +133,7 @@ class Progress(BaseCallback):
     def _protect(self) -> None:
         policy, now = self.model.policy, self.num_timesteps
         # Yeni öğrenilen oda bir süre bu sınırın altında kalır, eski odaların saklanmasını engellemesin
-        rooms = frozenset(r for r in self.rooms[:self.legs]
+        rooms = frozenset(r for r in self.rooms[self.focus:self.legs]
                           if self._learned(r) and len(self.recent[r]) == WINDOW and self._rate(r) >= HEALTHY)
         known = self.healthy[0] if self.healthy else frozenset()
         if rooms and rooms >= known:
@@ -153,8 +158,10 @@ class Progress(BaseCallback):
             learned = [self._learned(room) for room in open_rooms]
             # Öğrenilmiş odalar çoğaldıkça denemelerin çoğunu almasın. Başarısı biraz düşen oda yine sık oynanır
             weights = np.array([(1.15 if done else 1.25) - self._rate(room) for room, done in zip(open_rooms, learned)])
+            weights[:self.focus] = 0
+            learned[:self.focus] = [True] * self.focus  # onlardan koşarak girilir
             new = ~np.array(learned)
-            fine = np.array([self._rate(room) >= HEALTHY for room in open_rooms]) & ~new
+            fine = np.array([self._rate(room) >= HEALTHY for room in open_rooms]) & ~new & (weights > 0)
             if fine.any() and new.any():
                 # Oda sayısı arttıkça iyi durumdaki odalar denemelerin en çok üçte ikisini alsın. Yarısı az geldi,
                 # odalar unutuldu. Gerileyenin payı kısılmaz

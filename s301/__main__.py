@@ -245,7 +245,7 @@ def learn(args, out: Path) -> None:
             args.first_step = model.num_timesteps
         left = args.first_step + args.steps - model.num_timesteps
         saver = CheckpointCallback(max(100_000 // args.envs, 1), str(out), name_prefix="model")
-        progress = Progress(args.route.split(","), args.unlock, args.legs, args.patience, out)
+        progress = Progress(args.route.split(","), args.unlock, args.legs, args.patience, out, args.focus)
         callbacks = [saver, progress]
         if args.paths and args.imitate:
             callbacks.append(Imitate(progress, [room for room in progress.rooms if room in load_paths(args.paths)]))
@@ -422,6 +422,8 @@ def main() -> None:
     p.add_argument("--patience", type=int, default=1_500_000,
                    help="--unlock ile: bir odada bu kadar adım takılırsa sıradakini yine de aç")
     p.add_argument("--legs", type=int, default=1, help="--unlock ile başlarken açık olan oda sayısı")
+    p.add_argument("--focus", type=int, default=0, metavar="N",
+                   help="--unlock ile: rotanın ilk N odası çalışılmaz, onları dondurulmuş başka bir model bilir")
     p.add_argument("--learning-rate", type=float, default=3e-4)
     p.add_argument("--entropy", type=float, default=0.01, help="hareketlerde rastgeleliği teşvik")
     p.add_argument("--novelty", type=float, default=0.3,
@@ -449,7 +451,8 @@ def main() -> None:
     p.set_defaults(learner=learn)
 
     p = command("merge", train, "bölümlerin modellerini tek modelde birleştir")
-    p.add_argument("--teachers", nargs="+", required=True, metavar="BÖLÜM=DOSYA", help="her bölümün bitmiş modeli")
+    p.add_argument("--teachers", nargs="+", required=True, metavar="ODALAR=DOSYA",
+                   help="bitmiş modeller. ODALAR bir bölüm (1) ya da rotada bir aralık (2:7..2:end_6), sonra yazılan öncekini geçer")
     p.add_argument("--resume", required=True, help="tek modelin başlayacağı kayıt, öğretmenlerden biri olabilir")
     p.add_argument("--envs", type=int, default=1, help="aynı anda çalışan oyun kopyası")
     p.add_argument("--steps", type=int, default=3_000_000)
