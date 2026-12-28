@@ -451,6 +451,8 @@ class CelesteEnv(gym.Env):
         won, tried = np.array([results.get(b, (0.0, 0.0)) for b in names]).T
         rate = (won + 1) / (tried + 2)
         weights = rate * (1 - rate) + 0.01
+        if shown:  # ilerisi öğrenilmiş, kendisi geçilemeyen parça: takılınan yer orası
+            weights[:-1] += 0.5 * np.maximum(rate[1:] - rate[:-1], 0)
         self._begun = names[self.np_random.choice(len(names), p=weights / weights.sum())]
         if shown:
             first = (-1 - self._begun) * PATH_PART

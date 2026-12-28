@@ -11,6 +11,9 @@ from torch import nn
 
 DASH_KEY = 3  # hareketteki atılma tuşunun yeri
 DASH_RATE = 0.05  # kararsızken atılma tuşuna basma olasılığı. Saniyede 15 karar var
+DASH_FLOOR = 0.005  # oda uzadıysa eğitimde atılma tuşuna en az bu olasılıkla basılır
+LATE = 0.5  # odanın süresinin bu kadarı geçtiyse oda uzamıştır
+TIME = 20  # odada geçen sürenin `vec` içindeki yeri
 
 
 class Policy(MultiInputActorCriticPolicy):
@@ -20,7 +23,30 @@ class Policy(MultiInputActorCriticPolicy):
     kullanımlık olduğu için hak daha odanın başında harcanıyor ve havada zamanında atılmak hiç
     denenemiyordu. Bu tuşta teşvik en çok, basma olasılığı `DASH_RATE` iken verilir. Atılmanın
     işe yaradığı yerde model bitirme ödülü sayesinde yine basar.
+
+    Olasılık bir kez sıfıra inerse model atılmayı hiç denemez, işe yaradığını da göremez. İki önlem var:
+    teşvik sıfıra yakınken de çeker, odada uzun süre takılan model de ara sıra atılır. İkincisi yalnızca
+    eğitimdedir, ölçümde ve izlemede yoktur.
     """
+
+    def _lift(self, logits, obs):
+        """Oda uzadıysa atılma tuşunun olasılığını tabana çeker. Taban etkinken eğitim onu ancak yükseltebilir."""
+        no = int(sum(self.action_space.nvec[:DASH_KEY]))
+        floor = math.log(DASH_FLOOR / (1 - DASH_FLOOR))
+        gap = (logits[:, no + 1] - logits[:, no]).detach()
+        low = (gap < floor) & (obs["vec"][:, TIME] > LATE)
+        if not low.any():
+            return logits
+        lifted = logits.clone()
+        lifted[:, no + 1] = logits[:, no + 1] + torch.where(low, floor - gap, torch.zeros_like(gap))
+        if lifted.requires_grad:
+            def only_up(grad):
+                grad = grad.clone()
+                grad[:, no + 1] = torch.where(low, grad[:, no + 1].clamp(max=0), grad[:, no + 1])
+                grad[:, no] = torch.where(low, grad[:, no].clamp(min=0), grad[:, no])
+                return grad
+            lifted.register_hook(only_up)
+        return lifted
 
     def forward(self, obs, deterministic: bool = False):
         """Eğitim sırasında hareket seçer.
@@ -29,7 +55,7 @@ class Policy(MultiInputActorCriticPolicy):
         sürüyor. Burada bütün tuşlar tek dizide seçilir, olasılıklar aynıdır.
         """
         latent_pi, latent_vf = self.mlp_extractor(self.features_extractor(obs))
-        logits = self.action_net(latent_pi)
+        logits = self._lift(self.action_net(latent_pi), obs)
         if not hasattr(self, "_slots"):
             sizes = self.action_space.nvec
             self._slots = (len(sizes), int(max(sizes))), torch.cat(
@@ -45,10 +71,13 @@ class Policy(MultiInputActorCriticPolicy):
 
     def evaluate_actions(self, obs, actions):
         latent_pi, latent_vf = self.mlp_extractor(self.extract_features(obs))
-        choices = self._get_action_dist_from_latent(latent_pi)
-        dash = choices.distribution[DASH_KEY].logits  # logaritması alınmış olasılıklar
+        logits = self.action_net(latent_pi)
+        choices = self.action_dist.proba_distribution(action_logits=self._lift(logits, obs))
+        no = int(sum(self.action_space.nvec[:DASH_KEY]))
+        dash = logits[:, no:no + 2].log_softmax(-1)  # logaritması alınmış olasılıklar
         usual = dash.new_tensor([math.log(1 - DASH_RATE), math.log(DASH_RATE)])
-        surprise = (dash.exp() * (dash - usual)).sum(-1)
+        # Tuşa az basılıyorsa ters yönden ölçülür: bu ölçünün çekişi olasılık sıfıra inince kaybolmaz
+        surprise = torch.where(dash[:, 1] < usual[1], (usual.exp() * (usual - dash)).sum(-1), (dash.exp() * (dash - usual)).sum(-1))
         entropy = choices.entropy() - choices.distribution[DASH_KEY].entropy() - surprise
         return self.value_net(latent_vf), choices.log_prob(actions), entropy
 

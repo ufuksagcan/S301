@@ -991,3 +991,46 @@ def test_two_chapter_models_become_one(port, tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="2"):
         merge.merge(args, envs, tmp_path)
     envs.close()
+
+
+def test_a_forgotten_dash_comes_back_when_the_room_drags_on(port):
+    import torch
+    from stable_baselines3 import PPO
+    from s301.model import DASH_FLOOR, DASH_KEY, TIME, Extractor, Policy
+
+    torch.set_num_threads(1)
+    torch.manual_seed(0)
+    env = make(port, start_jitter=0)
+    env.reset(seed=0)
+    env.room_frames = env.limit * 0.75
+    assert env._obs()["vec"][TIME] == 0.75
+    policy = PPO(Policy, env, n_steps=8, batch_size=8, device="cpu",
+                 policy_kwargs={"features_extractor_class": Extractor, "net_arch": [128, 128]}).policy
+    with torch.no_grad():
+        policy.action_net.bias[9] -= 12  # atılma tuşu
+    obs = {k: torch.zeros(20000, *box.shape) for k, box in env.observation_space.spaces.items()}
+
+    def dashes():
+        with torch.no_grad():
+            chosen, _, log_prob = policy(obs)
+            assert torch.allclose(log_prob, policy.evaluate_actions(obs, chosen)[1], atol=1e-4)
+        return chosen[:, DASH_KEY].float().mean()
+
+    assert dashes() == 0
+    obs["vec"][:, TIME] = 0.75
+    assert abs(dashes() - DASH_FLOOR) < 0.002
+    few = {k: v[:4] for k, v in obs.items()}
+
+    def raised_by(good: float, entropy: float = 0.0) -> float:
+        """Tek bir eğitim adımının atılma tuşunun ağırlığını ne kadar yükselttiği."""
+        policy.zero_grad()
+        actions = torch.zeros(4, 5, dtype=torch.long)
+        actions[:, DASH_KEY] = 1
+        _, log_prob, chance = policy.evaluate_actions(few, actions)
+        (-good * log_prob - entropy * chance).mean().backward()
+        return -float(policy.action_net.bias.grad[9])
+
+    assert raised_by(1.0) > 0.9  # işe yarayan atılma öğrenilir
+    assert raised_by(-1.0) == 0  # yaramayan, olasılığı daha da gömmez
+    assert raised_by(0.0, 1.0) > 0.04  # teşvik sıfıra yakınken de çeker
+    env.close()
