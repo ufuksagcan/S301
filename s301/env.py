@@ -18,7 +18,7 @@ VEC = 33 + len(STATES)
 LEAP_TILES = 2  # atılmayla varılan yer, denemede daha önce varılan sağlam yerlerden en az bu kadar yakın olmalı
 BAND = 3  # içeriden başlangıçlar çıkışa uzaklıklarına göre bu kadar karoluk bantlara ayrılır
 PATH_SHARE = 0.7  # yolu gösterilen odada, içeriden başlayan denemelerin bu kadarı o yoldan başlar
-PATH_PART = 10  # yol bu kadar karelik parçalara bölünür, başarı her parça için ayrı tutulur
+PATH_PART = 10  # yol bu kadar hareketlik parçalara bölünür, başarı her parça için ayrı tutulur
 HOLD_STEPS = 11  # en uzun bekletme, hareket sayısı. 0,73 sn: blok 0,1 sn bekleyip 0,5 sn hızlanıyor
 
 

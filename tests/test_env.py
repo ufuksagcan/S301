@@ -679,3 +679,23 @@ def test_shown_path_is_practised_from_the_end_backwards(port):
     assert 170 < len(xs) < 250  # kalanı yine haritadan seçilen yerlerden başlar
     assert np.mean(np.array(xs) >= 200) > 0.25  # yarı yarıya bitirilen son parçalar öne çıkar
     env.close()
+
+
+def test_search_finds_a_path_that_training_can_use(tmp_path):
+    import json
+    from s301.search import save, search
+
+    cfgs = [EnvConfig(port=serve(), route=["5", "6", "7"], start_jitter=0) for _ in range(2)]
+    best, path = search(cfgs, 1, 12, say=lambda _: None)
+    assert best and path
+    save(tmp_path / "yollar.json", "6", best, path)
+    save(tmp_path / "yollar.json", "5", best, path)
+    paths = json.loads((tmp_path / "yollar.json").read_text())
+    assert set(paths) == {"5", "6"}
+
+    env = make(serve(), route=["6", "7"], start_jitter=0)
+    env.reset(seed=0)
+    x, y, vx, vy = path[-1]
+    _, state = env.game.reset(1, 0, "6", (x, y), (vx, vy))
+    assert not state.dead and abs(state.x - x) < 1
+    env.close()

@@ -209,6 +209,33 @@ def learn(args, out: Path) -> None:
             process.terminate()
 
 
+def find_path(args) -> None:
+    """Modelin takıldığı odalara yol arar, bulduklarını `train --paths` için yazar."""
+    from .search import save, search
+
+    stay_awake()
+    route = args.route.split(",")
+    for leg, room in enumerate(route[:-1]):
+        if args.rooms and room not in args.rooms.split(","):
+            continue
+        # Rotanın önceki odası, oyuncunun hangi kapıdan girdiğini belirler
+        cfgs = [config(args, i) for i in range(args.envs)]
+        for cfg in cfgs:
+            cfg.start_jitter, cfg.port = 0, cfg.port if not args.fake else fake_port()
+        print(f"{room} odası aranıyor", flush=True)
+        best, path = search(cfgs, leg, args.minutes * 60, args.seed, lambda text: print(text, flush=True))
+        if path:
+            save(args.out, room, best, path)
+            print(f"{room}: {best.frames / FPS:.2f} sn, {len(path)} başlangıç noktası -> {args.out}", flush=True)
+        else:
+            print(f"{room}: " + ("bulunan yol yeniden oynanınca tutmadı" if best else "yol bulunamadı"), flush=True)
+
+
+def fake_port() -> int:
+    from .fake_game import serve
+    return serve()
+
+
 def evaluate(args) -> None:
     from .model import load
 
@@ -272,6 +299,13 @@ def main() -> None:
 
     p = command("rooms", rooms, "bölümün odalarını ve aralarındaki geçişleri listele")
 
+    p = command("search", find_path, "modelin takıldığı odalara yol ara")
+    p.add_argument("--rooms", help="virgülle ayrılmış oda adları, verilmezse rotanın hepsi")
+    p.add_argument("--minutes", type=float, default=3, help="oda başına süre")
+    p.add_argument("--envs", type=int, default=1, help="aynı anda arayan oyun kopyası")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--out", type=Path, default=Path("runs/yollar.json"))
+
     p = command("evaluate", evaluate, "modeli ölç")
     p.add_argument("model")
     p.add_argument("--episodes", type=int, default=100)
@@ -282,7 +316,7 @@ def main() -> None:
         if args.func is train:
             train(args)
         else:
-            with opened(args):
+            with opened(args, getattr(args, "envs", 1)):
                 args.func(args)
     except GameError as e:
         raise SystemExit(f"Hata: {e}")

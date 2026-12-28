@@ -17,6 +17,7 @@ $files = @{
   's301/launch.py'         = 'd19a8b4fd97c56e02011361af92fb287fea1889277df187be5afca7ee200600a'
   's301/model.py'          = 'de0c58521a651caa2833ea3e4a119f73fd99f7f63d66c4b386c28c893f4daeaa'
   's301/navigation.py'     = '726ede9f1bea495cc88ebe2d30042a64884c2472ef9a62e27099098ffb34efe3'
+  's301/search.py'         = '0000000000000000000000000000000000000000000000000000000000000000'
   's301/progress.py'       = '65cb289edb723c8db13a577ea3826f668a73439ce05e4dcfc1b6533aac06c432'
   'mod/bin/S301Bridge.dll' = 'f311dbefac9b4d4ff9004cdbe6e1123198b59defa13b3dc36464aa04b578ce37'
 }
@@ -33,9 +34,11 @@ Write-Host 'INDIRME TAMAM - internet kapatilabilir'
 $bat = Join-Path $root 'egitim.bat'
 function Start-Training($resume, $legs) {
   $route = '1,2,3,4,3b,5,6,6a,6b,6c,7,8,8b,9,9b,10a,11,12,12a,end,bitis'
+  # Arama programinin buldugu yollar, varsa
+  $paths = if (Test-Path 'runs\yollar.json') { ' --paths runs\yollar.json' } else { '' }
   @(
     '@echo off', 'title S301 egitim - kapatma', 'set PYTHONUTF8=1', "cd /d `"$root`"",
-    ".venv\Scripts\python -u -m s301 train --route $route --unlock 0.7 --legs $legs --explore 0.7 --entropy 0.02 --learning-rate 0.00015 --envs 10 --steps 30000000 --threads 8 --port 33021 --resume `"$resume`" --out runs\bolum1 --launch `"$game\Celeste.exe`" > runs\bolum1.log 2> runs\bolum1.err.log"
+    ".venv\Scripts\python -u -m s301 train --route $route --unlock 0.7 --legs $legs --explore 0.7$paths --entropy 0.02 --learning-rate 0.00015 --envs 10 --steps 30000000 --threads 8 --port 33021 --resume `"$resume`" --out runs\bolum1 --launch `"$game\Celeste.exe`" > runs\bolum1.log 2> runs\bolum1.err.log"
   ) | Set-Content $bat -Encoding Default
   Start-Process $bat -WindowStyle Minimized
 }
