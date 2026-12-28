@@ -1084,3 +1084,16 @@ def test_a_door_without_a_spawn_starts_on_the_ground_of_the_shown_way(port):
     env.cfg.entries["a"] = (100, 88)
     assert env._entry(here) == (100, 88)
     env.close()
+
+
+def test_the_other_side_of_a_solid_thing_is_not_near_the_way():
+    # Yol önce alttan sağa, sonra üstten sola gelir. Aradaki yığın odanın karolarında yazmaz
+    tiles = ["".join("1" if r == 23 else "0" for _ in range(20)) for r in range(24)]
+    room = c.Room("a", 0, 0, 160, 192, tiles, [(4, 184)], [{"name": "b", "x": -80, "y": 0, "w": 80, "h": 16}], [])
+    points, pile = [(4, 182), (156, 182), (156, 14), (4, 14)], [c.SOLID, 0, 24, 120, 104, 0, 0, 1]
+    under = 17, 5
+    assert guided_field(room, "b", points)[9, 5] < 30  # yığının içi üstteki yola bağlanır
+    field = guided_field(room, "b", points, around=[pile])
+    assert field[under] > field[22, 19] and np.isfinite(field[:23]).all()
+    side = [c.SOLID, 0, 40, 160, 8, 0, 0, 1]
+    assert guided_field(room, "b", points)[6, 5] < 30 < guided_field(room, "b", points, around=[side])[6, 5]

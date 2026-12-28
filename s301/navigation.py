@@ -131,7 +131,8 @@ def with_goals(points: list[tuple[float, float]], goals) -> tuple[list[tuple[flo
 
 
 def guided_field(room: Room, target: str, points: list[tuple[float, float]],
-                 left: tuple[tuple[float, float], ...] = (), done: tuple[tuple[float, float], ...] = ()) -> np.ndarray:
+                 left: tuple[tuple[float, float], ...] = (), done: tuple[tuple[float, float], ...] = (),
+                 around: list = ()) -> np.ndarray:
     """Her karodan çıkışa kalan yol, gösterilen yolu izleyerek.
 
     En kısa yol her zaman oynanabilen yol değildir, bazen önce çıkıştan uzaklaşmak gerekir. `points`
@@ -141,6 +142,9 @@ def guided_field(room: Room, target: str, points: list[tuple[float, float]],
     `left` ve `done` kapıyı kapalı tutan düğmelerin, anahtarların kalanları ve bitenleridir. Yolun yalnızca
     son biten iş ile ilk kalan iş arası sayılır. Yoksa kapalı kapının önünde beklemek çıkışa yaklaşmak gibi
     görünür, yolun aynı yerden iki kez geçtiği odalarda da hangi geçişte olunduğu karışır.
+
+    `around` odanın nesneleridir. Verilirse yola bağlanırken katı olanların da çevresinden dolaşılır. Yoksa
+    3. bölümdeki eşya yığınının bir yanı, yolun öteki yanındaki yerine yakın görünür.
     """
     walls = solid_grid(room)
     rows, cols = walls.shape
@@ -174,12 +178,16 @@ def guided_field(room: Room, target: str, points: list[tuple[float, float]],
     queue = deque(sorted(near, key=near.get))
     for cell in queue:
         dist[cell], away[cell] = near[cell], 0
-    while queue:
-        r, k = queue.popleft()
-        for cell in ((r, k + 1), (r, k - 1), (r + 1, k), (r - 1, k)):
-            if 0 <= cell[0] < rows and 0 <= cell[1] < cols and not walls[cell] and away[cell] < 0:
-                dist[cell], away[cell] = dist[r, k] + 1, away[r, k] + 1
-                queue.append(cell)
+    closed = walls.copy()
+    paint(closed, around, SOLID, room.x, room.y)
+    for shut in (closed, walls):  # nesnelerin arkasında kalan yerler en son bağlanır
+        while queue:
+            r, k = queue.popleft()
+            for cell in ((r, k + 1), (r, k - 1), (r + 1, k), (r - 1, k)):
+                if 0 <= cell[0] < rows and 0 <= cell[1] < cols and not shut[cell] and away[cell] < 0:
+                    dist[cell], away[cell] = dist[r, k] + 1, away[r, k] + 1
+                    queue.append(cell)
+        queue = deque(sorted(zip(*np.nonzero(away >= 0)), key=lambda cell: away[cell]))
     return dist
 
 

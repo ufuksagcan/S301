@@ -406,15 +406,18 @@ class CelesteEnv(gym.Env):
         guide, now = self.cfg.guides.get(key[0]), (self.state.room, self.state.goals)
         if guide and now != self._asked:
             # Durum yalnızca yakındaki nesneleri gösterir, kalan işlerin hepsi odada yazar
-            rest = self.game.room().entities if self.state.goals else []
+            tasks = key[0] in self.cfg.tasks
+            rest = self.game.room().entities if self.state.goals or tasks else []
+            self._around = rest if tasks else []
             self._goals_left = tuple(g for g in goal_spots(rest) if self._needed(key[0], g))
             self._asked = now
         left = self._goals_left if guide else ()
         if (*key, left) not in self._fields:
             target = room_of(key[1])
-            done = tuple(g for g in goal_spots(self.room.entities) if g not in left and self._needed(key[0], g))
+            done = tuple(g for g in goal_spots(self.room.entities) if self._needed(key[0], g)
+                         and all(abs(g[0] - x) + abs(g[1] - y) > 3 * TILE for x, y in left))  # konuşulacak kişi gezinir
             self._fields[*key, left] = (
-                guided_field(self.room, target, guide, left, done) if guide else distance_field(self.room, target))
+                guided_field(self.room, target, guide, left, done, self._around) if guide else distance_field(self.room, target))
         self.field = self._fields[*key, left]
 
     def _needed(self, name: str, spot: tuple[float, float]) -> bool:
