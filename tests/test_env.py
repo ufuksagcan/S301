@@ -601,6 +601,17 @@ def test_dash_spam_on_flat_ground_never_pays(port):
     env.close()
 
 
+def test_dashing_from_the_ground_onto_another_platform_pays_back(port):
+    """12a'da alt paletten yukarı atılıp üst paletin içinden geçmek gerekiyor."""
+    env = make(port, route=["1", "2"], start_jitter=0, reward=Reward(tile=0, frame_new=0, dash=-0.3, leap=0.8))
+    env.reset(seed=0)
+    env.learned = False
+    env.takeoff, env.firm, env.leaping = 99, env.dist + 6, True  # başka bir zeminden, 6 karo geriden atıldı
+    assert env.state.ground and env._leap() == 0.8
+    assert env._leap() == 0
+    env.close()
+
+
 def _over_the_spikes(env, wait):
     """Sağa koşup zıplar, `wait` hareket sonra havada sağ yukarı atılır ve duvara tutunur."""
     env.reset(seed=0)

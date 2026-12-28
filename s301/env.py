@@ -37,7 +37,7 @@ class Reward:
     novelty: float = 0.0  # az gidilmiş bir yere basmak ya da tutunmak, gidildikçe azalır
     death: float = -1.0  # daha büyüğü modeli çekingen yapıyor
     dash: float = 0.0  # öğrenilmemiş odada yerden atılmanın bedeli, yoksa hak engele gelmeden harcanıyor
-    leap: float = 0.0  # öğrenilmemiş odada havada atılıp bir engeli aşmanın ödülü, denemede bir kez
+    leap: float = 0.0  # öğrenilmemiş odada atılıp bir engeli aşmanın ödülü, denemede bir kez
     same_death: float = 0.0  # son ölümlerin hepsi aynı yerdeyse eklenen ceza, azsa orantılı küçülür
 
 
@@ -206,7 +206,7 @@ class CelesteEnv(gym.Env):
         return int(max(near, default=0))
 
     def _leap(self) -> float:
-        """Havadaki atılmayla bir engeli aşıp daha yakın, sağlam bir yere varmanın ödülü.
+        """Atılarak bir engeli aşıp daha yakın, sağlam bir yere varmanın ödülü.
 
         Düz yerde atılmak puan getirmez: varılan yer kalkılan zeminden yürüyerek gidilemeyen bir yer
         olmalı. Tekrarladıkça azalmaz, çünkü engeli her denemede aşmak gerekir.
@@ -271,14 +271,17 @@ class CelesteEnv(gym.Env):
         cfg, rw = self.cfg, self.cfg.reward
         self.last = np.asarray(action)
         before, dashes, grounded = self.dist, self.state.dashes, self.state.ground
+        crystals = [e for e in self.state.entities if e[0] == c.CRYSTAL]
         self.state = s = self.game.step(buttons(action), cfg.frames_per_action)
         used = max(dashes - s.dashes, 0)
-        self.refilled = s.dashes > dashes and not s.ground and s.st != 1  # havada kristalle doldu
+        # Havada kristalle doldu mu? Kısa bir an yere değip zıplamak da hakkı doldurur, o sayılmaz
+        self.refilled = s.dashes > dashes and not s.ground and any(
+            abs(e[1] + e[3] / 2 - s.x) < 40 and abs(e[2] + e[4] / 2 - s.y + 6) < 40 for e in crystals)
         if used and self.first_dash is None:
             self.first_dash = self.frames
         self.dashes += used
         spent = used if grounded and not self.learned else 0
-        self.leaping |= bool(used) and not grounded
+        self.leaping |= bool(used)
         passed = s.frames
         if s.riding:
             self._carriers.add(self.cfg.route[self.leg])
