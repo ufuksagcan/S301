@@ -5,7 +5,7 @@
 param([string]$Checkpoint = '', [int]$Rooms = 0, [int]$Copies = 10, [switch]$Chapter2)
 $ErrorActionPreference = 'Stop'
 if ($Checkpoint) { $Checkpoint = (Resolve-Path $Checkpoint).Path }
-$commit = 'c2d245796d4993838532b867befb492a1fd2919b'
+$commit = '7673a9b94fd978292cd7df59bcd29d33facb8bf6'
 $base = "https://raw.githubusercontent.com/ufuksagcan/S301/$commit"
 $root = Join-Path $HOME 'Downloads\s301-test\s301-test'
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Celeste'
@@ -24,7 +24,7 @@ $files = @{
   'yollar/bolum1.json'     = '3e680a2ee4e3f989bd0954551519b9ba3f33f91c2268a447cea8e46d3fa28a85'
   'yollar/bolum2.json'     = 'dcf5a5d9876a23a69bf0bfe68117d8b64a311faebdeba1b7262120bb6ce5bdda'
   'yollar/bolum3.json'     = '3d4eb791bd9d5370d1c92c88d88c809d8673cc0c92d85d034a74ec9a538655da'
-  'mod/bin/S301Bridge.dll' = '230e23854ba923f482e7bceddcaa2c2b90fbf304146992c875c3aabd714aed79'
+  'mod/bin/S301Bridge.dll' = '0080c3598797b176bc2cf1ded04dbd06dfcaa9982b4b2df99052332b8ea52100'
 }
 Set-Location $root
 $new = Join-Path $root "indirilen-$($commit.Substring(0,7))"
