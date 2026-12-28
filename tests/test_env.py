@@ -763,6 +763,34 @@ def test_guided_distance_follows_the_shown_way():
     assert np.isinf(field[11]).all()
 
 
+def test_guided_distance_leads_to_the_switches_before_the_closed_door(port):
+    # Yol sağdaki düğmeye gidip çıkışın olduğu sola dönüyor. Kapı kapalıyken çıkışın önü yakın sayılmaz
+    tiles = ["".join("1" if r == 11 else "0" for _ in range(20)) for r in range(12)]
+    room = c.Room("a", 0, 0, 160, 96, tiles, [(20, 88)], [{"name": "b", "x": -80, "y": 0, "w": 80, "h": 96}], [])
+    points, switch = [(36, 86), (148, 86), (148, 14), (4, 14)], (148, 80)
+    shut, opened = guided_field(room, "b", points, (switch,)), guided_field(room, "b", points)
+    assert shut[1, 0] > shut[10, 4] > shut[10, 17]
+    assert opened[1, 0] < 1 and abs(opened[10, 18] - shut[10, 18]) < 1  # düğmeye değince uzaklık sıçramaz
+    far = guided_field(room, "b", points, ((80, 300),))
+    assert (far == opened).all()  # yoldan uzaktaki iş beklenmez
+
+    env = make(port, start_jitter=0)
+    env.reset(seed=0)
+    asked = []
+    env.cfg.guides[env.cfg.route[env.leg]] = [(x + env.room.x, y + env.room.y) for x, y in points]
+    here = env.game.room()
+    spot = [c.GOAL, here.x + 140, here.y + 72, 16, 16, 0, 0, 1]
+    env.game.room = lambda: asked.append(1) or c.Room(**{**vars(here), "entities": [spot]})
+    env.state.goals = 1
+    first = env._distance()
+    env._distance()
+    assert len(asked) == 1 and env._goals_left == ((here.x + 148, here.y + 80),)
+    env.state.goals = 0
+    env._distance()
+    assert env._goals_left == () and np.isfinite(first)
+    env.close()
+
+
 def test_rooms_can_be_visited_twice_and_the_mirror_is_a_target(port):
     env = make(port, route=["5", "5#2", "6"], start_jitter=0, guides={"5": [(1290, 48), (1500, 48)], "5#2": [(1500, 48), (1590, 48)]})
     env.set_legs([1.0, 0.0], [False, False])

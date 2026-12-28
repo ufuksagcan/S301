@@ -13,6 +13,7 @@ import numpy as np
 from .client import FINISH, HAZARD, JUMPTHRU, SOLID, Room
 
 TILE = 8
+ON_WAY = 6  # gösterilen yola bu kadar karodan yakın düğme ve anahtarlar yolun parçasıdır
 
 
 def solid_grid(room: Room) -> np.ndarray:
@@ -104,12 +105,15 @@ def distance_field(room: Room, target: str) -> np.ndarray:
     return dist if _reaches_spawn(room, dist) else _spread(room, target, walls)
 
 
-def guided_field(room: Room, target: str, points: list[tuple[float, float]]) -> np.ndarray:
+def guided_field(room: Room, target: str, points: list[tuple[float, float]],
+                 goals: tuple[tuple[float, float], ...] = ()) -> np.ndarray:
     """Her karodan çıkışa kalan yol, gösterilen yolu izleyerek.
 
     En kısa yol her zaman oynanabilen yol değildir, bazen önce çıkıştan uzaklaşmak gerekir. `points`
     karakterin sırayla geçtiği yerlerdir (piksel, ayak hizası). Yolun dışındaki bir karo, duvarların
     çevresinden kendisine en yakın yol noktasına bağlanır: değeri oraya uzaklığı ile oradan kalan yoldur.
+    `goals` kapıyı kapalı tutan düğmelerin ve anahtarların yeridir. Yolun ilk kalan işten sonrası henüz
+    sayılmaz, yoksa kapalı kapının önünde beklemek çıkışa yaklaşmak gibi görünür.
     """
     walls = solid_grid(room)
     rows, cols = walls.shape
@@ -122,15 +126,23 @@ def guided_field(room: Room, target: str, points: list[tuple[float, float]]) -> 
         r, k = min(ends, key=lambda cell: abs(cell[0] + 0.5 - way[-1][0]) + abs(cell[1] + 0.5 - way[-1][1]))
         way.append((r + 0.5, k + 0.5))
 
-    left, near = 0.0, {}  # karo -> oradan çıkışa kalan yol
+    left, line = 0.0, []  # yolun karoları sondan başa, oradan çıkışa kalan yolla
     for a, b in zip(way[::-1], way[-2::-1]):
         size = abs(b[0] - a[0]) + abs(b[1] - a[1])
         parts = max(int(size * 2), 1)
         for i in range(parts + 1):
             cell = tuple(int((a[n] + (b[n] - a[n]) * i / parts) // 1) for n in (0, 1))
             if 0 <= cell[0] < rows and 0 <= cell[1] < cols and not walls[cell]:
-                near.setdefault(cell, left + size * i / parts)
+                line.append((cell, left + size * i / parts))
         left += size
+    first = 0
+    for x, y in goals:
+        gaps = [abs(r + 0.5 - (y - room.y) / TILE) + abs(k + 0.5 - (x - room.x) / TILE) for (r, k), _ in line]
+        if gaps and min(gaps) <= ON_WAY:  # yoldan uzaktaki işler çilek içindir
+            first = max(first, gaps.index(min(gaps)))
+    near = {}
+    for cell, rest in line[first:]:
+        near.setdefault(cell, rest)
     if not near:
         raise ValueError(f"{room.name} odasında gösterilen yol duvarların içinde")
 

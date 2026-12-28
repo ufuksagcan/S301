@@ -77,7 +77,9 @@ class CelesteEnv(gym.Env):
             grid=gym.spaces.Box(-1, 1, (CHANNELS, GRID, GRID), np.float32),
             vec=gym.spaces.Box(-5, 5, (VEC,), np.float32),
         )
-        self._fields: dict[tuple[str, str], np.ndarray] = {}
+        self._fields: dict[tuple, np.ndarray] = {}
+        self._asked: tuple | None = None  # kalan düğmelerin en son sorulduğu oda ve sayı
+        self._goals_left: tuple = ()
         self._platforms: dict[tuple, np.ndarray] = {}
         self._starts: dict[str, list[tuple[float, float]]] = {}
         self._places: dict[str, dict[int, list[list]]] = {}  # oda -> odanın içindeki başlangıçlar
@@ -181,6 +183,7 @@ class CelesteEnv(gym.Env):
         area = area_of(route[-1], self.cfg.area)
         passed = [room_of(e) for e in route if e != c.FINISH and area_of(e, self.cfg.area) == area]
         dream = any(a == b for a, b in zip(passed, passed[1:]))
+        self._asked = None
         return self.game.reset(area, self.cfg.mode, passed[-1], pos, speed, dream, passed[:-1])
 
     def _reached(self, s: c.State) -> bool:
@@ -372,10 +375,7 @@ class CelesteEnv(gym.Env):
         paint(self.floor, room.entities, c.JUMPTHRU, room.x, room.y)
         key = tuple(self.cfg.route[self.leg:self.leg + 2])
         guide = self.cfg.guides.get(key[0])
-        if key not in self._fields:
-            target = room_of(key[1])
-            self._fields[key] = guided_field(room, target, guide) if guide else distance_field(room, target)
-        self.field = self._fields[key]
+        self._aim()
         if key not in self._platforms:
             self._platforms[key] = walkable_platforms(room)
         self.platforms = self._platforms[key]
@@ -389,8 +389,25 @@ class CelesteEnv(gym.Env):
         # Oyunun konumu ayak hizasıdır, gövdenin ortasını kullanırız
         return int((self.state.y - 6 - self.room.y) // TILE), int((self.state.x - self.room.x) // TILE)
 
+    def _aim(self) -> None:
+        """Uzaklık haritasını seçer. Gösterilen yolda düğme ya da anahtar kaldıysa harita önce oraya götürür."""
+        key = tuple(self.cfg.route[self.leg:self.leg + 2])
+        guide, now = self.cfg.guides.get(key[0]), (self.state.room, self.state.goals)
+        if guide and now != self._asked:
+            # Durum yalnızca yakındaki nesneleri gösterir, kalan işlerin hepsi odada yazar
+            rest = self.game.room().entities if self.state.goals else []
+            self._goals_left = tuple(sorted((e[1] + e[3] / 2, e[2] + e[4] / 2) for e in rest if e[0] == c.GOAL and e[7] == 1))
+            self._asked = now
+        left = self._goals_left if guide else ()
+        if (*key, left) not in self._fields:
+            target = room_of(key[1])
+            self._fields[*key, left] = (
+                guided_field(self.room, target, guide, left) if guide else distance_field(self.room, target))
+        self.field = self._fields[*key, left]
+
     def _distance(self) -> float:
         """Çıkışa uzaklık. Oyuncu duvara değen bir karodaysa en yakın açık karoya bakar."""
+        self._aim()
         r, col = self._cell()
         h, w = self.field.shape
         r, col = min(max(r, 0), h - 1), min(max(col, 0), w - 1)
