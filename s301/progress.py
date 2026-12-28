@@ -136,9 +136,10 @@ class Progress(BaseCallback):
     def _share(self) -> None:
         if self.unlock is not None:
             open_rooms = self.route[:self.legs]
-            # Taban düşük olursa öğrenilmiş odalar çok az oynanıp unutuluyor
-            weights = [1.25 - self._rate(room) for room in open_rooms]
-            self.training_env.env_method("set_legs", weights, [self._learned(room) for room in open_rooms])
+            learned = [self._learned(room) for room in open_rooms]
+            # Öğrenilmiş odalar çoğaldıkça denemelerin çoğunu almasın. Başarısı biraz düşen oda yine sık oynanır
+            weights = [(1.1 if done else 1.25) - self._rate(room) for room, done in zip(open_rooms, learned)]
+            self.training_env.env_method("set_legs", weights, learned)
 
     def _learned(self, room: str) -> bool:
         """Oda bir kez öğrenilince, başarısı belirgin düşmedikçe öğrenilmiş sayılır."""

@@ -636,6 +636,15 @@ def test_policy_is_drawn_to_rare_dashes_but_keeps_the_old_weights(port, tmp_path
     action = torch.tensor([[2, 0, 1, 1, 0]])
     a, b = old.policy.evaluate_actions(obs, action), model.policy.evaluate_actions(obs, action)
     assert torch.allclose(a[0], b[0]) and torch.allclose(a[1], b[1])
+    many = {k: v.expand(20000, *v.shape[1:]) for k, v in obs.items()}
+    with torch.no_grad():
+        chosen, value, log_prob = model.policy(many)
+        assert torch.allclose(log_prob, old.policy.evaluate_actions(many, chosen)[1], atol=1e-5)
+        assert torch.allclose(value, old.policy.predict_values(many), atol=1e-5)
+        for i, d in enumerate(old.policy.get_distribution(obs).distribution):
+            share = torch.bincount(chosen[:, i], minlength=d.probs.shape[1]) / len(chosen)
+            assert torch.allclose(share, d.probs[0], atol=0.02)
+        assert torch.equal(model.policy(obs, deterministic=True)[0], old.policy(obs, deterministic=True)[0])
 
     def rate():
         return float(model.policy.get_distribution(obs).distribution[DASH_KEY].probs[0, 1])

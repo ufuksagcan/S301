@@ -22,6 +22,27 @@ class Policy(MultiInputActorCriticPolicy):
     işe yaradığı yerde model bitirme ödülü sayesinde yine basar.
     """
 
+    def forward(self, obs, deterministic: bool = False):
+        """Eğitim sırasında hareket seçer.
+
+        Üst sınıf her tuş için ayrı bir dağılım nesnesi kurar, sekiz oyunda bu ağın kendisinden uzun
+        sürüyor. Burada bütün tuşlar tek dizide seçilir, olasılıklar aynıdır.
+        """
+        latent_pi, latent_vf = self.mlp_extractor(self.features_extractor(obs))
+        logits = self.action_net(latent_pi)
+        if not hasattr(self, "_slots"):
+            sizes = self.action_space.nvec
+            self._slots = (len(sizes), int(max(sizes))), torch.cat(
+                [torch.arange(n) + i * int(max(sizes)) for i, n in enumerate(sizes)])
+        (keys, widest), slots = self._slots
+        table = logits.new_full((len(logits), keys * widest), -1e9)
+        table[:, slots] = logits
+        table = table.view(-1, keys, widest).log_softmax(-1)
+        noise = 0 if deterministic else -torch.empty_like(table).exponential_().log()  # Gumbel: en büyüğü örnektir
+        actions = (table + noise).argmax(-1)
+        log_prob = table.gather(-1, actions.unsqueeze(-1)).squeeze(-1).sum(-1)
+        return actions, self.value_net(latent_vf), log_prob
+
     def evaluate_actions(self, obs, actions):
         latent_pi, latent_vf = self.mlp_extractor(self.extract_features(obs))
         choices = self._get_action_dist_from_latent(latent_pi)
