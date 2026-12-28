@@ -1079,6 +1079,9 @@ def test_a_door_without_a_spawn_starts_on_the_ground_of_the_shown_way(port):
     here = c.Room("a", 0, 0, 240, 96, tiles, [(20, 88)], [], [])
     env.cfg.guides["a"] = [(150, 20), (170, 34), (190, 36), (40, 86)]
     assert env._entry(here) == (172, 40)  # sağ üstteki kapıdan girilir, sol alttaki doğuş yeri uzak
+    here.entities.append([c.SOLID, 160, 0, 80, 40, 0, 0, 1])  # kapıyı örten blok: altındaki zemin aranır
+    env.cfg.guides["a"] = [(150, 20), (170, 34), (150, 80), (40, 86)]
+    assert env._entry(here) == (148, 88)
     env.cfg.guides["a"] = [(40, 70), (190, 36)]
     assert env._entry(here) == (20, 88)
     env.cfg.entries["a"] = (100, 88)

@@ -534,6 +534,8 @@ class CelesteEnv(gym.Env):
         paint(danger, room.entities, c.HAZARD, room.x, room.y)
         floor = solid.copy()
         paint(floor, room.entities, c.JUMPTHRU, room.x, room.y)
+        # Bazı kapıları, içinden geçilince kapanan bir blok örter. Onun içinde ya da üstünde başlanmaz
+        paint(solid, room.entities, c.SOLID, room.x, room.y)
         r, k = int((point[1] - 6 - room.y) // TILE), int((point[0] - room.x) // TILE)
         h, w = solid.shape
         if not (1 <= r < h and 1 <= k < w - 1) or solid[r, k]:
@@ -544,6 +546,8 @@ class CelesteEnv(gym.Env):
             if floor[row, k]:
                 free = not solid[row - 2:row, k - 1:k + 2].any()
                 return (float(room.x + k * TILE + 4), float(room.y + row * TILE)) if free else None
+            if solid[row, k]:
+                return None
         return None
 
     def _find_starts(self, room: c.Room) -> list[tuple[float, float]]:
