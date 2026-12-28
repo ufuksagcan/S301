@@ -1216,3 +1216,44 @@ def test_found_paths_become_ordered_ways(tmp_path):
     assert results[0][:3] == results[1][:3] and results[1][3] < results[0][3] == len(keys)
     assert len(begins) > 5 and max(begins) <= env._whole + 2
     env.close()
+
+
+def test_found_keys_are_shown_until_the_room_is_learned(tmp_path):
+    from stable_baselines3 import PPO
+    from stable_baselines3.common.vec_env import DummyVecEnv
+
+    from s301.imitate import Imitate
+    from s301.merge import answers
+    from s301.model import Extractor, Policy
+    from s301.progress import Progress
+    from s301.search import search
+
+    port = serve()
+    cfgs = [EnvConfig(port=port, route=["5", "6", "7"], start_jitter=0) for _ in range(2)]
+    best, start = search(cfgs, 1, 12, say=lambda _: None)
+    paths = {"6": {"basla": list(start), "tuslar": best.keys}}
+    cfg = EnvConfig(port=serve(), route=["5", "6", "7"], paths=paths, explore=0.5)
+    from stable_baselines3.common.monitor import Monitor
+    envs = DummyVecEnv([lambda: Monitor(CelesteEnv(cfg), info_keywords=("is_success", "frames", "from_start"))])
+    model = PPO(Policy, envs, n_steps=128, batch_size=64, seed=0, device="cpu",
+                policy_kwargs={"features_extractor_class": Extractor, "net_arch": [128, 128]})
+    progress = Progress(["5", "6", "7"], 0.7, legs=2)
+    shown = Imitate(progress, ["5", "6"])
+    shown.gather(envs)
+    grid, vec, action = shown.shown["6"]
+    envs.envs[0].unwrapped.cfg.paths["6"] = {**paths["6"], "tuslar": best.keys[:3]}
+    assert envs.env_method("show", "6")[0] is None  # çıkışa varmayan yol örnek olmaz
+    envs.envs[0].unwrapped.cfg.paths = paths
+    assert len(grid) == len(vec) == len(action) == len(best.keys) and [buttons(a) for a in action] == best.keys
+
+    def likely():
+        logits = answers(model.policy, {"grid": grid.float(), "vec": vec})[0]
+        parts = logits.split([3, 3, 2, 2, 2], dim=1)
+        return float(np.mean([p.gather(1, action[:, i:i + 1]).exp().mean().item() for i, p in enumerate(parts)]))
+
+    first = likely()
+    model.learn(128 * 40, callback=[progress, shown])
+    assert likely() > first + 0.1 and shown.wanted() == ["6"]
+    progress.recent["6"].extend([(True, 0)] * 100)
+    assert shown.wanted() == []
+    envs.close()

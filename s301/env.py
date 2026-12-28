@@ -185,6 +185,30 @@ class CelesteEnv(gym.Env):
         if self.piece_at is None and self.begin - self.dist - self.skipped >= PIECE:
             self.piece_at = self.frames
 
+    def show(self, name: str) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+        """Bulunan yolu oynar, her andaki gözlemi ve basılan tuşları döner. Yol çıkışa varmazsa None."""
+        path = self.cfg.paths.get(name)
+        if not path or name not in self.cfg.route:
+            return None
+        self.leg, self.learned = self.cfg.route.index(name), None
+        self._ahead, self._begun = None, None
+        self.from_start, self.holding, self.won, self.flowed = True, False, False, False
+        for _ in range(2):  # başka odadan sonraki ilk açılış tam temiz olmuyor
+            room, self.state = self._open(tuple(path["basla"]))
+        self._enter(room)
+        self.last = action_of(0)
+        self._begin()
+        grids, vecs, actions = [], [], []
+        for bits in path["tuslar"]:
+            obs, action = self._obs(), action_of(bits)
+            grids.append(obs["grid"].astype(np.float16))
+            vecs.append(obs["vec"])
+            actions.append(action)
+            _, _, done, _, info = self.step(action)
+            if done:
+                return (np.stack(grids), np.stack(vecs), np.stack(actions)) if info["is_success"] else None
+        return None
+
     def _run_in(self) -> None:
         """Seçilen odaya bir ya da iki oda geriden, koşarak girilmesini sağlar.
 

@@ -222,6 +222,7 @@ def learn(args, out: Path) -> None:
     from stable_baselines3.common.callbacks import CheckpointCallback
     from stable_baselines3.common.vec_env import SubprocVecEnv
 
+    from .imitate import Imitate
     from .model import Extractor, Policy, load
     from .progress import Progress
 
@@ -245,8 +246,12 @@ def learn(args, out: Path) -> None:
         left = args.first_step + args.steps - model.num_timesteps
         saver = CheckpointCallback(max(100_000 // args.envs, 1), str(out), name_prefix="model")
         progress = Progress(args.route.split(","), args.unlock, args.legs, args.patience, out)
+        callbacks = [saver, progress]
+        if args.paths and args.imitate:
+            callbacks.append(Imitate(progress, [room for room in progress.rooms if room in load_paths(args.paths)]))
+            callbacks[-1].gather(envs)
         try:
-            model.learn(left, callback=[saver, progress], reset_num_timesteps=not args.resume)
+            model.learn(left, callback=callbacks, reset_num_timesteps=not args.resume)
         except KeyboardInterrupt:
             print("Durduruldu, model kaydediliyor")
         finally:
@@ -434,6 +439,8 @@ def main() -> None:
     p.add_argument("--paths", nargs="+", metavar="DOSYA",
                    help="gösterilen yolların JSON dosyaları, içeriden başlayan denemeler bunları da kullanır. "
                         "Başka bölümünki 2:dosya diye yazılır")
+    p.add_argument("--imitate", action=argparse.BooleanOptionalAction, default=True,
+                   help="öğrenilmemiş odalarda --paths yollarındaki tuşlar modele örnek gösterilsin")
     p.add_argument("--dash-cost", type=float, default=0.3,
                    help="öğrenilmemiş odada yerden atılmanın bedeli, 0 kapatır")
     p.add_argument("--leap", type=float, default=0.8,
