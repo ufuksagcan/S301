@@ -69,6 +69,8 @@ class Progress(BaseCallback):
 
     def _on_rollout_end(self) -> None:
         for room, tries in self.recent.items():
+            if not tries:
+                continue  # oda yeni açıldı ya da sağlam modele yeni dönüldü
             self.logger.record(f"oda {room}/basari", self._rate(room))
             self.logger.record(f"oda {room}/kalan_yol", sum(d for _, d in tries) / len(tries))
             self.logger.record(f"oda {room}/bitiren", self.wins[room])

@@ -543,3 +543,33 @@ def test_log_shows_how_far_from_the_exit_a_room_is_solved():
     p._init_callback()
     p.inside["a"].extend([(d, d < 12) for d in range(30)] * 10)
     assert p._solved("a") == 10
+
+
+def test_log_survives_rooms_without_any_finished_try(tmp_path):
+    import torch
+    from types import SimpleNamespace
+    from s301.progress import BROKEN_STEPS, Progress
+
+    net = torch.nn.Linear(2, 1)
+    net.optimizer = torch.optim.Adam(net.parameters())
+    logged, shared = {}, []
+    p = Progress(["a", "b", "c", "d"], 0.7, legs=2, out=tmp_path)
+    env = SimpleNamespace(env_method=lambda _, weights, learned: shared.append((weights, learned)))
+    p.model = SimpleNamespace(policy=net, save=lambda _: None, get_env=lambda: env,
+                              logger=SimpleNamespace(record=lambda k, v: logged.__setitem__(k, v)))
+    p._init_callback()
+    p.num_timesteps = 0
+    p._on_training_start()
+    p._on_rollout_end()  # hiçbir oda bitmedi
+    p.recent["a"].extend([(True, 0)] * 100)
+    p._on_rollout_end()  # yalnızca biri bitti
+    p.recent["b"].extend([(True, 0)] * 100)
+    p._on_rollout_end()
+    assert p.legs == 3
+    p._on_rollout_end()  # c yeni açıldı, daha denenmedi
+    p.recent["b"].extend([(False, 9)] * 100)
+    for p.num_timesteps in (1, 1 + BROKEN_STEPS):
+        p._on_rollout_end()
+    assert not any(p.recent.values())
+    p._on_rollout_end()  # sağlam modele yeni dönüldü
+    assert p._learned("a") and p._learned("b") and len(shared[-1][0]) == p.legs
