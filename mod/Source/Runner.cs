@@ -13,7 +13,6 @@ namespace Celeste.Mod.S301Bridge;
 /// <summary>Python'dan gelen komutları oyunda uygular ve sonucu geri yazar.</summary>
 public sealed class Runner {
     private const int Left = 1, Right = 2, Up = 4, Down = 8, Jump = 16, Dash = 32, Grab = 64;
-    private const int Solid = 0, Hazard = 1, OneWay = 2, Other = 3;
     private const int Tile = 8;
     private const float Near = 160f;
     private const int ResetLimitMs = 60_000; // oda bu sürede hazır olmazsa hata
@@ -31,7 +30,7 @@ public sealed class Runner {
     private bool reloading;
     private KeyboardState keys;
     private readonly Stopwatch resetTime = new();
-    private readonly Dictionary<Entity, Vector2> before = new(); // hareketli katıların son kareden önceki yeri
+    private readonly Dictionary<Entity, Vector2> before = new(); // hareket edebilen nesnelerin son kareden önceki yeri
 
     public Runner(Bridge bridge) => this.bridge = bridge;
 
@@ -51,16 +50,19 @@ public sealed class Runner {
                 Fail(e.Message);
             }
         }
-        RememberSolids();
+        RememberPlaces();
         return true;
     }
 
-    private void RememberSolids() {
+    private void RememberPlaces() {
         before.Clear();
         if (Engine.Scene is not Level level) return;
         foreach (Entity e in level.Tracker.GetEntities<Solid>()) {
             if (e is not SolidTiles) before[e] = e.Position;
         }
+        foreach (Entity e in level.Tracker.GetEntities<JumpThru>()) before[e] = e.Position;
+        foreach (Component c in level.Tracker.GetComponents<PlayerCollider>()) before[c.Entity] = c.Entity.Position;
+        foreach (Component c in level.Tracker.GetComponents<Holdable>()) before[c.Entity] = c.Entity.Position;
     }
 
     public void AfterFrame() {
@@ -244,8 +246,14 @@ public sealed class Runner {
         .Add("ground", p != null && !dead && p.OnGround())
         .Add("facing", p == null ? 0 : (int) p.Facing)
         .Add("st", p?.StateMachine.State ?? 0)
-        .Add("riding", !dead && p != null && level.Tracker.GetEntities<Solid>().Any(s => s is not SolidTiles && p.IsRiding((Solid) s)))
+        .Add("riding", !dead && p != null && Riding(level, p))
         .Add("lx", p?.LiftSpeed.X ?? 0).Add("ly", p?.LiftSpeed.Y ?? 0)
+        .Add("dx", p?.DashDir.X ?? 0).Add("dy", p?.DashDir.Y ?? 0)
+        .Add("maxdashes", p?.MaxDashes ?? 0)
+        .Add("holding", p?.Holding != null)
+        .Add("wx", level?.Wind.X ?? 0).Add("wy", level?.Wind.Y ?? 0)
+        .Add("core", level?.CoreMode switch { Session.CoreModes.Hot => 1, Session.CoreModes.Cold => -1, _ => 0 })
+        .Add("goals", level == null ? 0 : Mechanics.GoalsLeft(level))
         .Add("dead", dead)
         .Add("completed", level == null || level.Completed)
         .Add("frames", done)
@@ -282,27 +290,34 @@ public sealed class Runner {
     private static Json Bounds(Json json, Rectangle r) =>
         json.Add("x", r.X).Add("y", r.Y).Add("w", r.Width).Add("h", r.Height);
 
-    /// <summary>Nesnelerin [tür, x, y, en, boy, yatay hız, dikey hız] listesi. `near` verilirse yalnızca yakındakiler.</summary>
+    /// <summary>Nesnelerin [tür, x, y, en, boy, yatay hız, dikey hız, değer] listesi. `near` verilirse yalnızca yakındakiler.</summary>
     private string Entities(Level level, Vector2? near) {
         List<string> list = new();
-        void Add(int kind, Entity e, Collider c) {
-            if (!e.Collidable || c == null) return;
+        void Add(Entity e, int kind, Collider c, float value) {
+            if (c == null) return;
             float x = e.X + c.Left, y = e.Y + c.Top;
             if (near is { } n && (x > n.X + Near || x + c.Width < n.X - Near || y > n.Y + Near || y + c.Height < n.Y - Near)) return;
             Vector2 speed = before.TryGetValue(e, out Vector2 old) ? (e.Position - old) * 60f : Vector2.Zero;
-            list.Add($"[{kind},{Json.Number(x)},{Json.Number(y)},{Json.Number(c.Width)},{Json.Number(c.Height)},{Json.Number(speed.X)},{Json.Number(speed.Y)}]");
+            list.Add("[" + string.Join(",", new[] { kind, x, y, c.Width, c.Height, speed.X, speed.Y, value }.Select(v => Json.Number(v))) + "]");
         }
         foreach (Entity e in level.Tracker.GetEntities<Solid>()) {
-            if (e is not SolidTiles) Add(Solid, e, e.Collider);
+            if (e is not SolidTiles && e.Collidable) Add(e, Mechanics.Solid, e.Collider, 1f);
         }
-        foreach (Entity e in level.Tracker.GetEntities<JumpThru>()) Add(OneWay, e, e.Collider);
+        foreach (Entity e in level.Tracker.GetEntities<JumpThru>()) {
+            if (e.Collidable) Add(e, Mechanics.OneWay, e.Collider, 1f);
+        }
         foreach (PlayerCollider c in level.Tracker.GetComponents<PlayerCollider>().Cast<PlayerCollider>()) {
-            string name = c.Entity.GetType().Name;
-            bool deadly = name.Contains("Spike") || name.Contains("Spinner") || name.Contains("Blade") || name.Contains("Lava");
-            Add(deadly ? Hazard : Other, c.Entity, c.Collider ?? c.Entity.Collider);
+            if (c.Entity.Collidable) Mechanics.Touch(c, (kind, area, value) => Add(c.Entity, kind, area, value));
+        }
+        foreach (Entity e in level.Entities) {
+            if (e.Collidable) Mechanics.Describe(e, level, (kind, area, value) => Add(e, kind, area, value));
         }
         return Json.List(list);
     }
+
+    private static bool Riding(Level level, Player p) =>
+        level.Tracker.GetEntities<Solid>().Any(s => Mechanics.Carries(s) && p.IsRiding((Solid) s))
+        || level.Tracker.GetEntities<JumpThru>().Any(j => Mechanics.Carries(j) && p.IsRiding((JumpThru) j));
 
     private static int Int(string s) => int.Parse(s, NumberStyles.Integer, CultureInfo.InvariantCulture);
     private static float Float(string s) => float.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture);

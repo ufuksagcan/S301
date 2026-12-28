@@ -109,7 +109,7 @@ class FakeRoom:
         self.w, self.h = len(rows[0]) * 8, len(rows) * 8
         self.tiles = ["".join("1" if ch == "#" else "0" for ch in row) for row in rows]
         self.spikes = [
-            [c.HAZARD, self.x + k * 8, r * 8 + 4, 8, 4]
+            [c.HAZARD, self.x + k * 8, r * 8 + 4, 8, 4, 0, 0, 1]
             for r, row in enumerate(rows) for k, ch in enumerate(row) if ch == "^"
         ]
         cells = [(self.x + k * 8, r * 8) for r, row in enumerate(rows) for k, ch in enumerate(row) if ch == "B"]
@@ -263,7 +263,7 @@ class FakeGame:
                     break
                 self.x, self.y = nx, ny
                 left -= step
-        for _, sx, sy, sw, sh in room.spikes:
+        for _, sx, sy, sw, sh, *_ in room.spikes:
             if self.vy >= 0 and self.x < sx + sw and sx < self.x + W and self.y < sy + sh and sy < self.y + H:
                 self.dead = True
         if self.y > room.h:
@@ -283,7 +283,7 @@ class FakeGame:
         near = [n for n in self.rooms.values() if n.x + n.w == r.x or r.x + r.w == n.x]
         return {
             "type": "room", "name": r.name, "x": r.x, "y": r.y, "w": r.w, "h": r.h, "tiles": r.tiles,
-            "spawns": [r.spawn], "entities": r.spikes + ([[c.SOLID, *r.block]] if r.block else []),
+            "spawns": [r.spawn], "entities": r.spikes + ([[c.SOLID, *r.block, 0, 0, 1]] if r.block else []),
             "neighbors": [{"name": n.name, "x": n.x, "y": n.y, "w": n.w, "h": n.h} for n in near],
         }
 
@@ -291,11 +291,14 @@ class FakeGame:
         x, y = self.x + W / 2, self.y + H
         near = [e for e in self.room.spikes if abs(e[1] - x) < MAX_DIST and abs(e[2] - y) < MAX_DIST]
         if self.block:
-            near.append([c.SOLID, *self.block, 0, self.block_vy])
+            goes = self.room.block[1] - LIFT - self.block[1]
+            for kind, value in ((c.SOLID, 1), (c.RIDDEN, 1), (c.GOES_Y, goes / 160)):
+                near.append([kind, *self.block, 0, self.block_vy, value])
         return {
             "type": "state", "room": self.room.name, "x": x, "y": y, "vx": self.vx, "vy": self.vy,
             "stamina": self.stamina, "dashes": self.dashes, "ground": self.ground, "facing": self.facing,
-            "st": self.st, "riding": self.riding, "lx": 0, "ly": self.boost, "dead": self.dead,
+            "st": self.st, "riding": self.riding, "lx": 0, "ly": self.boost,
+            "dx": 0, "dy": 0, "maxdashes": 1, "holding": False, "wx": 0, "wy": 0, "core": 0, "goals": 0, "dead": self.dead,
             "completed": False, "frames": frames, "entities": near,
         }
 

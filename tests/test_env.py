@@ -38,7 +38,7 @@ def test_distance_goes_around_walls():
 
 
 def test_distance_treats_hazards_as_walls():
-    spike = [c.HAZARD, 16, 4, 8, 4]
+    spike = [c.HAZARD, 16, 4, 8, 4, 0, 0, 1]
     d = distance_field(room(["000", "000", "110"], [RIGHT_ROOM], [spike]), "b")
     assert np.isinf(d[0, 2])
     assert d[0, 1] == 2
@@ -300,11 +300,11 @@ def test_moving_blocks_show_their_speed(port):
     env = make(port)
     env.reset(seed=0)
     s = env.state
-    s.entities = [[c.SOLID, s.x - 12, s.y, 24, 8, 0, -120]]
+    s.entities = [[c.SOLID, s.x - 12, s.y, 24, 8, 0, -120, 1]]
     s.riding, s.ly = True, -120
     obs = env._obs()
     assert obs["grid"][6].min() == pytest.approx(-0.5) and not obs["grid"][5].any()
-    assert obs["vec"][-3:].tolist() == [1, 0, -0.5]
+    assert obs["vec"][22:25].tolist() == [1, 0, -0.5]
     env.close()
 
 
@@ -402,4 +402,46 @@ def test_some_tries_are_held_on_a_moving_block(port):
     env.set_legs([1.0], [True])
     env.reset()
     assert env.from_start and not env.holding  # öğrenilen odada yardım yok
+    env.close()
+
+
+def test_moving_dangers_do_not_close_the_path():
+    enemy = [c.HAZARD, 8, 0, 8, 24, 0, 0, 0.5]
+    d = distance_field(room(["000", "000", "000"], [RIGHT_ROOM], [enemy]), "b")
+    assert np.isfinite(d).all()
+
+
+def test_a_room_closed_by_spikes_still_has_a_direction():
+    spike = [c.HAZARD, 8, 0, 8, 24, 0, 0, 1]
+    here = room(["000", "000", "000"], [RIGHT_ROOM], [spike])
+    here.spawns = [(4, 24)]
+    assert distance_field(here, "b")[2, 0] == 2
+
+
+def test_mechanics_reach_their_own_channels(port):
+    env = make(port, start_jitter=0)
+    env.reset(seed=0)
+    s, before = env.state, env._obs()
+    s.entities = [
+        [c.SOLID, s.x - 12, s.y, 24, 8, 0, 0, 1], [c.DREAM, s.x - 12, s.y, 24, 8, 0, 0, 1],
+        [c.PUSH_X, s.x + 8, s.y - 8, 8, 8, 0, 0, -1],
+    ]
+    s.st, s.wx = 9, -400
+    after = env._obs()
+    assert not before["grid"][c.DREAM].any() and after["grid"][c.DREAM].max() == 1
+    assert after["grid"][c.PUSH_X].min() == -1
+    assert (after["vec"] != before["vec"]).sum() == 4  # normal durum bitti, özel durum, rüya bloğu durumu ve rüzgâr geldi
+    env.close()
+
+
+def test_opening_doors_pays_once_and_is_lost_on_death(port):
+    env = make(port, start_jitter=0)
+    env.reset(seed=0)
+    env.goals = env.state.goals = 3
+    env.state.goals = 2
+    assert env._goal() == 1.0
+    env.state.goals = 3
+    assert env._goal() == 0
+    env.state.goals = 2
+    assert env._goal() == 0 and env.earned == 1.0
     env.close()

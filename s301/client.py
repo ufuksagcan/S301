@@ -15,14 +15,19 @@ import json
 import socket
 from dataclasses import dataclass
 
-PROTOCOL = 2
+PROTOCOL = 3
 BASE_PORT = 33010
 FPS = 60
 
 LEFT, RIGHT, UP, DOWN, JUMP, DASH, GRAB = (1 << i for i in range(7))
 
-# state/room mesajlarındaki [tür, x, y, en, boy, yatay hız, dikey hız] dikdörtgenlerinin türleri
+# state/room mesajlarındaki [tür, x, y, en, boy, yatay hız, dikey hız, değer] satırlarının türleri.
+# Modelin gördüğü kanalların numaralarıdır, bir nesne birden çok satır gönderebilir.
+# Değerlerin anlamı modun Mechanics.cs dosyasında yazar.
 SOLID, HAZARD, JUMPTHRU, OTHER = range(4)
+AWAY, SPEED_X, SPEED_Y = range(4, 7)  # bu üçünü oyun göndermez, env.py hesaplar
+DREAM, CRYSTAL, PUSH_X, PUSH_Y, BOUNCE, CARRY, FEATHER, HOLD, GOAL, DASHED, RIDDEN, GOES_X, GOES_Y, SWIM, WALL = range(7, 22)
+KINDS = 22
 
 
 class GameError(RuntimeError):
@@ -57,6 +62,14 @@ class State:
     riding: bool  # hareket edebilen bir bloğun üstünde ya da ona tutunuyor
     lx: float  # taşıyan bloğun hızı, zıplayınca oyuncuya eklenir
     ly: float
+    dx: float  # son atılmanın yönü
+    dy: float
+    maxdashes: int
+    holding: bool  # elinde bir şey taşıyor
+    wx: float  # rüzgâr
+    wy: float
+    core: int  # çekirdek bölümünde 1: sıcak, -1: soğuk
+    goals: int  # odada kalan anahtar, kilit ve düğme
     dead: bool
     completed: bool
     frames: int

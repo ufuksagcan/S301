@@ -12,9 +12,9 @@ from . import client as c
 from .navigation import TILE, distance_field, paint, solid_grid
 
 GRID = 21  # modelin gördüğü kare alanın kenarı, karo cinsinden
-# katı, tehlike, tek yönlü platform, diğer nesne, çıkışa uzaklık, bloğun yatay ve dikey hızı
-CHANNELS = 7
-VEC = 25
+CHANNELS = c.KINDS  # her nesne türü bir kanaldır, bkz. client.py
+STATES = (3, 4, 5, 7, 9, 10, 19)  # yüzme, balonda, kırmızı balonda, fırlatılmış, rüya bloğunda, zirve fırlatması, uçuş
+VEC = 33 + len(STATES)
 HOLD_STEPS = 11  # en uzun bekletme, hareket sayısı. 0,73 sn: blok 0,1 sn bekleyip 0,5 sn hızlanıyor
 
 
@@ -25,6 +25,7 @@ class Reward:
     frame_learned: float = -0.01  # öğrenilen odada hız daha önemli
     frame_new: float = -0.0025  # öğrenilmeyen odada yol aramaya zaman kalsın
     tile: float = 0.1  # çıkışa bir karo yaklaşmak, ölünce geri alınır
+    goal: float = 1.0  # anahtar almak, düğmeye basmak, kilit açmak, ölünce geri alınır
     novelty: float = 0.0  # az gidilmiş bir yere basmak ya da tutunmak, gidildikçe azalır
     death: float = -1.0  # daha büyüğü modeli çekingen yapıyor
     same_death: float = 0.0  # son ölümlerin hepsi aynı yerdeyse eklenen ceza, azsa orantılı küçülür
@@ -100,6 +101,7 @@ class CelesteEnv(gym.Env):
         self._seen: set[tuple] = set()
         self._novelty()  # başlangıç karosu ödül getirmez
         self.rode = False
+        self.goals, self.earned = self.state.goals, 0.0
         self.last = np.zeros(5, dtype=np.int64)
         self.frames = self.room_frames = 0
         return self._obs(), {}
@@ -126,6 +128,13 @@ class CelesteEnv(gym.Env):
         deaths.append((r, col))
         return scale * near / deaths.maxlen
 
+    def _goal(self) -> float:
+        """Bu denemede ilk kez tamamlanan kapı açma işlerinin ödülü."""
+        gain = self.cfg.reward.goal * max(self.goals - self.state.goals, 0)
+        self.goals = min(self.goals, self.state.goals)
+        self.earned += gain
+        return gain
+
     def _hold(self) -> int:
         """Yeni binilen blokta rastgele bir süre kıpırdamadan bekler, geçen kareyi döner.
 
@@ -145,8 +154,9 @@ class CelesteEnv(gym.Env):
     def _novelty(self) -> float:
         """Bu denemede ilk kez ulaşılan yerin ödülü. Yer önceki denemelerde ne kadar az görüldüyse o kadar büyük.
 
-        Havada geçilen yerler sayılmaz, yoksa uçuruma atlamak da keşif olurdu. Hareketli bloğun
-        taşıdığı ve fırlattığı yerler ise ayrıca sayılır, model bloğu kullanmayı böyle keşfeder.
+        Havada geçilen yerler sayılmaz, yoksa uçuruma atlamak da keşif olurdu. Hareketli bloğun,
+        balonun, rüya bloğunun taşıdığı ve fırlattığı yerler ise ayrıca sayılır, model bir mekaniği
+        kullanmayı böyle keşfeder.
         """
         scale = self.cfg.reward.novelty
         if not scale or self.learned:
@@ -154,9 +164,10 @@ class CelesteEnv(gym.Env):
         s = self.state
         standing = s.ground or s.st == 1  # 1: duvara tutunma
         carried = abs(s.lx) + abs(s.ly) > 60
-        if not standing and not carried:
+        special = s.st if s.st in STATES else 0
+        if not standing and not carried and not special:
             return 0.0
-        cell = (*self._cell(), standing, carried)
+        cell = (*self._cell(), standing, carried, special, s.holding)
         if (self.room.name, *cell) in self._seen:
             return 0.0
         self._seen.add((self.room.name, *cell))
@@ -188,13 +199,14 @@ class CelesteEnv(gym.Env):
 
         if s.dead:
             # Yaklaşma ödülü geri alınmazsa çukura koşup ölmek kârlı oluyor
-            reward += rw.death - rw.tile * max(self.begin - before, 0) + self._same_death()
+            reward += rw.death - rw.tile * max(self.begin - before, 0) - self.earned + self._same_death()
             done = True
         elif s.room == self.cfg.route[self.leg + 1]:
             reward += rw.finish + rw.tile * before
             if cfg.chain and self.leg + 2 < len(cfg.route):
                 self.leg += 1
                 self.room_frames = 0
+                self.goals, self.earned = s.goals, 0.0
                 self._enter(self.game.room())
             else:
                 done = success = True
@@ -202,7 +214,7 @@ class CelesteEnv(gym.Env):
             done = True  # rotadan çıktı
         else:
             self.dist = self._distance()
-            reward += rw.tile * (before - self.dist) + self._novelty()
+            reward += rw.tile * (before - self.dist) + self._novelty() + self._goal()
 
         truncated = not done and self.room_frames >= cfg.max_frames
         if self._begun and (done or truncated):
@@ -307,13 +319,13 @@ class CelesteEnv(gym.Env):
         y0 = self.room.y + (r - half) * TILE
         grid = np.zeros((CHANNELS, GRID, GRID), dtype=np.float32)
         grid[c.SOLID] = window(self.solid, r - half, col - half, 0)
-        for kind in (c.SOLID, c.HAZARD, c.JUMPTHRU, c.OTHER):
-            paint(grid[kind], s.entities, kind, x0, y0, 1)
+        for e in s.entities:
+            paint(grid[e[0]], (e,), e[0], x0, y0, e[7] if e[0] >= c.DREAM else 1)
+            if e[0] in (c.SOLID, c.HAZARD, c.JUMPTHRU, c.HOLD) and (e[5] or e[6]):
+                paint(grid[c.SPEED_X], (e,), e[0], x0, y0, np.clip(e[5] / 240, -1, 1))
+                paint(grid[c.SPEED_Y], (e,), e[0], x0, y0, np.clip(e[6] / 240, -1, 1))
         away = window(self.field, r - half, col - half, np.inf) - self.dist
-        moving = [e for e in s.entities if any(e[5:])]
-        for axis in (5, 6):  # hem listedeki yeri hem kanalın numarası
-            paint(grid[axis], moving, c.SOLID, x0, y0, lambda e: np.clip(e[axis] / 240, -1, 1))
-        grid[4] = np.clip(np.nan_to_num(away, posinf=20, neginf=-20), -20, 20) / 20
+        grid[c.AWAY] = np.clip(np.nan_to_num(away, posinf=20, neginf=-20), -20, 20) / 20
 
         h, v = self.last[0], self.last[1]
         vec = np.array([
@@ -324,6 +336,8 @@ class CelesteEnv(gym.Env):
             h == 1, h == 2, v == 1, v == 2, *self.last[2:],
             self.dist / 50, self.room_frames / self.cfg.max_frames, 1,
             s.riding, s.lx / 240, s.ly / 240,  # yeni özellikler sona eklenir, eski modeller öyle taşınır
+            s.dx, s.dy, s.maxdashes, s.holding, s.wx / 400, s.wy / 400, s.core, s.goals / 4,
+            *(s.st == n for n in STATES),
         ], dtype=np.float32)
         return {"grid": grid, "vec": np.clip(vec, -5, 5)}
 

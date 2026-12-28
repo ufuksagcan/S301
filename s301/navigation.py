@@ -54,8 +54,28 @@ def exit_cells(room: Room, target: str) -> list[tuple[int, int]]:
 
 def distance_field(room: Room, target: str) -> np.ndarray:
     """Her karodan çıkışa kalan yol, karo cinsinden. Ulaşılamayan karolar sonsuzdur."""
-    blocked = solid_grid(room)
-    paint(blocked, room.entities, HAZARD, room.x, room.y)
+    # Gezen ya da geçici engeller (değeri 1'den küçük olanlar) yolu kapatmaz
+    fixed = [e for e in room.entities if e[0] == HAZARD and e[7] == 1]
+    walls = solid_grid(room)
+    blocked = walls.copy()
+    paint(blocked, fixed, HAZARD, room.x, room.y)
+    try:
+        dist = _spread(room, target, blocked)
+    except ValueError:
+        return _spread(room, target, walls)
+    # Yolu diken kapatıyorsa oda bir mekanikle geçiliyordur, yön yine de belli olsun
+    return dist if _reaches_spawn(room, dist) else _spread(room, target, walls)
+
+
+def _reaches_spawn(room: Room, dist: np.ndarray) -> bool:
+    for x, y in room.spawns:
+        r, c = int((y - 6 - room.y) // TILE), int((x - room.x) // TILE)
+        if np.isfinite(dist[max(r - 1, 0):r + 2, max(c - 1, 0):c + 2]).any():
+            return True
+    return not room.spawns
+
+
+def _spread(room: Room, target: str, blocked: np.ndarray) -> np.ndarray:
     dist = np.full(blocked.shape, np.inf, dtype=np.float32)
     queue = deque()
     for r, c in exit_cells(room, target):
