@@ -9,12 +9,13 @@ import gymnasium as gym
 import numpy as np
 
 from . import client as c
-from .navigation import TILE, distance_field, paint, solid_grid
+from .navigation import TILE, distance_field, paint, solid_grid, walkable_platforms
 
 GRID = 21  # modelin gördüğü kare alanın kenarı, karo cinsinden
 CHANNELS = c.KINDS  # her nesne türü bir kanaldır, bkz. client.py
 STATES = (3, 4, 5, 7, 9, 10, 19)  # yüzme, balonda, kırmızı balonda, fırlatılmış, rüya bloğunda, zirve fırlatması, uçuş
 VEC = 33 + len(STATES)
+LEAP_TILES = 2  # atılmayla varılan yer, denemede daha önce varılan sağlam yerlerden en az bu kadar yakın olmalı
 BAND = 3  # içeriden başlangıçlar çıkışa uzaklıklarına göre bu kadar karoluk bantlara ayrılır
 HOLD_STEPS = 11  # en uzun bekletme, hareket sayısı. 0,73 sn: blok 0,1 sn bekleyip 0,5 sn hızlanıyor
 
@@ -29,7 +30,8 @@ class Reward:
     goal: float = 1.0  # anahtar almak, düğmeye basmak, kilit açmak, ölünce geri alınır
     novelty: float = 0.0  # az gidilmiş bir yere basmak ya da tutunmak, gidildikçe azalır
     death: float = -1.0  # daha büyüğü modeli çekingen yapıyor
-    dash: float = 0.0  # öğrenilmemiş odada her atılmanın bedeli, yoksa hak daha yerdeyken harcanıyor
+    dash: float = 0.0  # öğrenilmemiş odada yerden atılmanın bedeli, yoksa hak engele gelmeden harcanıyor
+    leap: float = 0.0  # öğrenilmemiş odada havada atılıp bir engeli aşmanın ödülü, denemede bir kez
     same_death: float = 0.0  # son ölümlerin hepsi aynı yerdeyse eklenen ceza, azsa orantılı küçülür
 
 
@@ -65,6 +67,7 @@ class CelesteEnv(gym.Env):
             vec=gym.spaces.Box(-5, 5, (VEC,), np.float32),
         )
         self._fields: dict[tuple[str, str], np.ndarray] = {}
+        self._platforms: dict[tuple, np.ndarray] = {}
         self._starts: dict[str, list[tuple[float, float]]] = {}
         self._places: dict[str, dict[int, list[list]]] = {}  # oda -> odanın içindeki başlangıçlar
         self._results: dict[str, dict[int, tuple[float, float]]] = {}  # oda -> uzaklık bandı -> (bitirme, deneme)
@@ -155,6 +158,33 @@ class CelesteEnv(gym.Env):
             passed += self.state.frames
         return passed
 
+    def _platform(self) -> int:
+        """Oyuncunun bastığı, yürüyerek gezilebilen zemin parçasının numarası. Yerde değilse 0."""
+        r, k = self._cell()
+        h, w = self.platforms.shape
+        near = self.platforms[max(r - 1, 0):min(r + 2, h), min(max(k, 0), w - 1)] if self.state.ground else []
+        return int(max(near, default=0))
+
+    def _leap(self) -> float:
+        """Havadaki atılmayla bir engeli aşıp daha yakın, sağlam bir yere varmanın ödülü.
+
+        Düz yerde atılmak puan getirmez: varılan yer kalkılan zeminden yürüyerek gidilemeyen bir yer
+        olmalı. Tekrarladıkça azalmaz, çünkü engeli her denemede aşmak gerekir.
+        """
+        s, gain = self.state, 0.0
+        if not s.ground and s.st != 1:
+            return gain
+        here, column = self._platform(), self._cell()[1]
+        if self.leaping and not self.leapt and not self.learned and self.dist <= self.firm - LEAP_TILES:
+            inside = self.takeoff and 0 <= column < self.platforms.shape[1]
+            walkable = inside and self.takeoff in self.platforms[:, column]
+            if (here != self.takeoff) if s.ground else not walkable:
+                self.leapt, gain = True, self.cfg.reward.leap
+        self.leaping = False
+        self.firm = min(self.firm, self.dist)
+        self.takeoff = here or self.takeoff
+        return gain
+
     def _novelty(self) -> float:
         """Bu denemede ilk kez ulaşılan yerin ödülü. Yer önceki denemelerde ne kadar az görüldüyse o kadar büyük.
 
@@ -187,13 +217,14 @@ class CelesteEnv(gym.Env):
     def step(self, action):
         cfg, rw = self.cfg, self.cfg.reward
         self.last = np.asarray(action)
-        before, dashes = self.dist, self.state.dashes
+        before, dashes, grounded = self.dist, self.state.dashes, self.state.ground
         self.state = s = self.game.step(buttons(action), cfg.frames_per_action)
         used = max(dashes - s.dashes, 0)
         if used and self.first_dash is None:
             self.first_dash = self.frames
         self.dashes += used
-        spent = used if not self.learned else 0
+        spent = used if grounded and not self.learned else 0
+        self.leaping |= bool(used) and not grounded
         passed = s.frames
         if s.riding:
             self._carriers.add(s.room)
@@ -225,7 +256,7 @@ class CelesteEnv(gym.Env):
                 done = success = True
         else:
             self.dist = self._distance()
-            reward += rw.tile * (before - self.dist) + self._novelty() + self._goal()
+            reward += rw.tile * (before - self.dist) + self._novelty() + self._goal() + self._leap()
 
         if self._begun is not None and done:
             self._remember(success)
@@ -249,8 +280,13 @@ class CelesteEnv(gym.Env):
         if key not in self._fields:
             self._fields[key] = distance_field(room, key[1])
         self.field = self._fields[key]
+        if key not in self._platforms:
+            self._platforms[key] = walkable_platforms(room)
+        self.platforms = self._platforms[key]
         self.dist = float(np.max(self.field[np.isfinite(self.field)]))
         self.dist = self.begin = self._distance()
+        self.leaping = self.leapt = False
+        self.takeoff, self.firm = self._platform(), self.dist
 
     def _cell(self) -> tuple[int, int]:
         # Oyunun konumu ayak hizasıdır, gövdenin ortasını kullanırız

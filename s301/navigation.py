@@ -10,7 +10,7 @@ from collections import deque
 
 import numpy as np
 
-from .client import FINISH, HAZARD, Room
+from .client import FINISH, HAZARD, JUMPTHRU, SOLID, Room
 
 TILE = 8
 
@@ -29,6 +29,35 @@ def paint(grid: np.ndarray, rects, kind: int, x0: float, y0: float, value=True) 
         c0, r0 = int((x - x0) // TILE), int((y - y0) // TILE)
         c1, r1 = int(-(-(x + rw - x0) // TILE)), int(-(-(y + rh - y0) // TILE))
         grid[max(r0, 0):max(min(r1, h), 0), max(c0, 0):max(min(c1, w), 0)] = value(rect) if callable(value) else value
+
+
+def walkable_platforms(room: Room) -> np.ndarray:
+    """Üstünde durulan karolar, yürüyerek ya da küçük bir zıplayışla gezilebilen parçalara numaralanır.
+
+    Durulmayan karolar 0. İki parçanın arasında en az üç karoluk boşluk, diken ya da duvar vardır.
+    """
+    solid = solid_grid(room)
+    floor, danger = solid.copy(), np.zeros_like(solid)
+    for kind in (SOLID, JUMPTHRU):
+        paint(floor, room.entities, kind, room.x, room.y)
+    paint(solid, room.entities, SOLID, room.x, room.y)
+    paint(danger, room.entities, HAZARD, room.x, room.y)
+    stand = np.zeros_like(solid)
+    stand[:-1] = floor[1:] & ~solid[:-1] & ~danger[:-1]
+    parts = np.zeros(solid.shape, dtype=int)
+    for start in zip(*np.nonzero(stand)):
+        if parts[start]:
+            continue
+        number = parts.max() + 1
+        parts[start], todo = number, [start]
+        while todo:
+            r, k = todo.pop()
+            area = slice(max(r - 3, 0), r + 4), slice(max(k - 3, 0), k + 4)
+            for dr, dk in zip(*np.nonzero(stand[area] & (parts[area] == 0))):
+                cell = area[0].start + dr, area[1].start + dk
+                parts[cell] = number
+                todo.append(cell)
+    return parts
 
 
 def exit_cells(room: Room, target: str) -> list[tuple[int, int]]:

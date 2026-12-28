@@ -574,3 +574,78 @@ def test_log_survives_rooms_without_any_finished_try(tmp_path):
     assert not any(p.recent.values())
     p._on_rollout_end()  # sağlam modele yeni dönüldü
     assert p._learned("a") and p._learned("b") and len(shared[-1][0]) == p.legs
+
+
+def _play(env, steps):
+    """Her adımı (tuşlar, kaç kez) olan listeyi oynar, toplam ödülü ve son bilgiyi döner."""
+    total = 0.0
+    for action, times in steps:
+        for _ in range(times):
+            _, reward, done, _, info = env.step(action)
+            total += reward
+            if done:
+                return total, info
+    return total, info
+
+
+def test_dash_spam_on_flat_ground_never_pays(port):
+    env = make(port, route=["3", "4"], start_jitter=0, reward=Reward(tile=0, frame_new=0, dash=-0.3, leap=0.8))
+    env.reset(seed=0)
+    env.learned = False
+    total, info = _play(env, [([2, 1, 0, 1, 0], 1), ([2, 1, 0, 0, 0], 3)] * 4)
+    assert info["dashes"] >= 2 and total <= -0.3 * info["dashes"]
+    env.reset(seed=0)
+    env.learned = False
+    total, info = _play(env, [([2, 1, 1, 0, 0], 3), ([2, 1, 0, 1, 0], 1), ([2, 1, 0, 0, 0], 8)])
+    assert info["dashes"] == 1 and total == 0  # düz yerde zıplayıp atılmak da engel aşmak değildir
+    env.close()
+
+
+def _over_the_spikes(env, wait):
+    """Sağa koşup zıplar, `wait` hareket sonra havada sağ yukarı atılır ve duvara tutunur."""
+    env.reset(seed=0)
+    env.learned = False
+    return _play(env, [([2, 0, 0, 0, 0], 2), ([2, 0, 1, 0, 0], wait), ([2, 1, 0, 1, 1], 1), ([2, 1, 0, 0, 1], 9)])
+
+
+def test_dashing_over_the_spikes_pays_once_in_every_try(port):
+    env = make(port, route=["6", "7"], start_jitter=0, reward=Reward(tile=0, frame_new=0, dash=-0.3, leap=0.8))
+    for _ in range(3):  # tekrarladıkça azalmaz
+        total, info = _over_the_spikes(env, 4)
+        assert info["dashes"] == 1 and not info["dead"]
+        assert abs(total - 0.8) < 1e-6
+    before = total
+    after, _ = _play(env, [([0, 1, 0, 0, 1], 3)])
+    assert before + after < 0.8 + 1e-6  # aynı denemede ikinci ödül yok
+    env.close()
+
+
+def test_policy_is_drawn_to_rare_dashes_but_keeps_the_old_weights(port, tmp_path):
+    import torch
+    from stable_baselines3 import PPO
+    from s301.model import DASH_KEY, DASH_RATE, Extractor, Policy, load
+
+    torch.set_num_threads(1)
+    env = make(port)
+    old = PPO("MultiInputPolicy", env, n_steps=8, batch_size=8, device="cpu",
+              policy_kwargs={"features_extractor_class": Extractor, "net_arch": [128, 128]})
+    old.save(tmp_path / "eski")
+    model = load(str(tmp_path / "eski"), env)
+    assert isinstance(model.policy, Policy)
+    obs = {k: torch.zeros(1, *box.shape) for k, box in env.observation_space.spaces.items()}
+    action = torch.tensor([[2, 0, 1, 1, 0]])
+    a, b = old.policy.evaluate_actions(obs, action), model.policy.evaluate_actions(obs, action)
+    assert torch.allclose(a[0], b[0]) and torch.allclose(a[1], b[1])
+
+    def rate():
+        return float(model.policy.get_distribution(obs).distribution[DASH_KEY].probs[0, 1])
+
+    assert rate() > 0.3
+    tune = torch.optim.Adam(model.policy.parameters(), lr=3e-3)
+    for _ in range(100):
+        tune.zero_grad()
+        (-model.policy.evaluate_actions(obs, action)[2].mean()).backward()
+        tune.step()
+    assert abs(rate() - DASH_RATE) < 0.02
+    jump = model.policy.get_distribution(obs).distribution[2].probs[0, 1]
+    assert abs(float(jump) - 0.5) < 0.1  # öteki tuşlarda rastgelelik sürer

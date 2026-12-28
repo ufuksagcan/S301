@@ -48,7 +48,7 @@ def config(args, index: int = 0) -> EnvConfig:
         chain=getattr(args, "chain", False), explore=getattr(args, "explore", 0.0),
         hold=getattr(args, "hold", 0.0),
         reward=Reward(novelty=getattr(args, "novelty", 0.0), same_death=-getattr(args, "same_death", 0.0),
-                      dash=-getattr(args, "dash_cost", 0.0)),
+                      dash=-getattr(args, "dash_cost", 0.0), leap=getattr(args, "leap", 0.0)),
     )
 
 
@@ -164,7 +164,7 @@ def learn(args, out: Path) -> None:
     from stable_baselines3.common.callbacks import CheckpointCallback
     from stable_baselines3.common.vec_env import SubprocVecEnv
 
-    from .model import Extractor, load
+    from .model import Extractor, Policy, load
     from .progress import Progress
 
     envs = SubprocVecEnv([make_env(config(args, i), args.fake) for i in range(args.envs)], start_method="spawn")
@@ -178,7 +178,7 @@ def learn(args, out: Path) -> None:
             model._setup_lr_schedule()
         else:
             model = PPO(
-                "MultiInputPolicy", envs, n_steps=512, batch_size=512, n_epochs=5, learning_rate=args.learning_rate,
+                Policy, envs, n_steps=512, batch_size=512, n_epochs=5, learning_rate=args.learning_rate,
                 gamma=0.995, ent_coef=args.entropy, target_kl=TARGET_KL, seed=args.seed, device=args.device, verbose=1,
                 policy_kwargs={"features_extractor_class": Extractor, "net_arch": [128, 128]},
             )
@@ -259,7 +259,9 @@ def main() -> None:
                    help="hareketli bloklu odada o denemelerin bu kadarı odanın başından başlar, "
                         "model bindiği blokta rastgele bir süre bekletilir. 0 kapatır")
     p.add_argument("--dash-cost", type=float, default=0.3,
-                   help="öğrenilmemiş odada her atılmanın bedeli, 0 kapatır")
+                   help="öğrenilmemiş odada yerden atılmanın bedeli, 0 kapatır")
+    p.add_argument("--leap", type=float, default=0.8,
+                   help="öğrenilmemiş odada havada atılıp bir engeli aşmanın ödülü, 0 kapatır")
 
     p = command("rooms", rooms, "bölümün odalarını ve aralarındaki geçişleri listele")
 

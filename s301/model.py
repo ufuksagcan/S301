@@ -1,9 +1,35 @@
 """Oyuncunun çevresini ve durumunu tek bir özellik vektörüne çeviren ağ."""
 
+import math
+
 import torch
 from stable_baselines3 import PPO
+from stable_baselines3.common.policies import MultiInputActorCriticPolicy
 from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
 from torch import nn
+
+
+DASH_KEY = 3  # hareketteki atılma tuşunun yeri
+DASH_RATE = 0.05  # kararsızken atılma tuşuna basma olasılığı. Saniyede 15 karar var
+
+
+class Policy(MultiInputActorCriticPolicy):
+    """Rastgeleliği teşvik ederken atılma tuşunu ayrı tutar.
+
+    Rastgelelik ödülü iki seçenekli bir tuşu kararsızken yarı yarıya basmaya iter. Atılma tek
+    kullanımlık olduğu için hak daha odanın başında harcanıyor ve havada zamanında atılmak hiç
+    denenemiyordu. Bu tuşta teşvik en çok, basma olasılığı `DASH_RATE` iken verilir. Atılmanın
+    işe yaradığı yerde model bitirme ödülü sayesinde yine basar.
+    """
+
+    def evaluate_actions(self, obs, actions):
+        latent_pi, latent_vf = self.mlp_extractor(self.extract_features(obs))
+        choices = self._get_action_dist_from_latent(latent_pi)
+        dash = choices.distribution[DASH_KEY].logits  # logaritması alınmış olasılıklar
+        usual = dash.new_tensor([math.log(1 - DASH_RATE), math.log(DASH_RATE)])
+        surprise = (dash.exp() * (dash - usual)).sum(-1)
+        entropy = choices.entropy() - choices.distribution[DASH_KEY].entropy() - surprise
+        return self.value_net(latent_vf), choices.log_prob(actions), entropy
 
 
 class Extractor(BaseFeaturesExtractor):
@@ -29,13 +55,14 @@ def load(path: str, env=None, device: str = "cpu") -> PPO:
     Yeni kanallar ve özellikler gözlemin sonuna eklenir. Onlara bağlı ağırlıklar sıfırdan başlar,
     bu yüzden taşınan model ilk anda eskisiyle aynı hareketleri yapar.
     """
-    old = PPO.load(path, device=device)
+    kinds = {"policy_class": Policy}  # eski kayıtların ağı aynıdır, yalnızca eğitimi değişir
+    old = PPO.load(path, device=device, custom_objects=kinds)
     if env is None or old.observation_space == env.observation_space:
         if env is not None:
-            old = PPO.load(path, env=env, device=device)
+            old = PPO.load(path, env=env, device=device, custom_objects=kinds)
         return old
     model = PPO(
-        "MultiInputPolicy", env, n_steps=old.n_steps, batch_size=old.batch_size, n_epochs=old.n_epochs,
+        Policy, env, n_steps=old.n_steps, batch_size=old.batch_size, n_epochs=old.n_epochs,
         learning_rate=old.learning_rate, gamma=old.gamma, ent_coef=old.ent_coef, seed=old.seed,
         device=device, verbose=old.verbose, policy_kwargs=old.policy_kwargs,
     )

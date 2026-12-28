@@ -72,6 +72,23 @@ Hepsi aynı anda değiştiği için her birinin payı bilinmiyor.
 
 **Atılma hakkı erken harcanıyordu.** 10a'da ilk atılma ortanca 4. karede ve yerdeyken geliyordu. Yalnızca havada zamanında atılarak geçilen bir deneme odası yapıldı. Orada öğrenilmemiş odadaki her atılmaya 0,3 puan bedel koymak, 120 bin adım sonundaki başarıyı iki tekrarda %0 ve %2'den %70 ve %91'e çıkardı. İki ek tekrarda %58 ve %68 oldu. 0,15 puan bedelde ise %32 ve %35'te kaldı. Atılma tuşunu bir süre kilitlemek denendi, belirgin bir yararı görülmedi. Bedel gerçek oyunda sorunu henüz çözmedi: 10a, 11 ve 12'de ölümlerin %99-100'ünde atılma hakkı çoktan harcanmış oluyor.
 
+Neden sonradan ölçüldü: 10a'da model yerdeyken her kararda atılma tuşuna yaklaşık %45 olasılıkla basıyor. Saniyede 15 karar verdiği için hak neredeyse hep ilk çeyrek saniyede gidiyor, baştan başlayan 60 denemenin 56'sında ilk atılma yerdeydi. Rastgeleliği teşvik eden ödül iki seçenekli bir tuşu yarı yarıya basmaya itiyor. Hazırlanan sürüm üç şeyi değiştiriyor:
+
+1. Atılma tuşunda teşvik, basma olasılığı %5 iken en yüksek.
+2. Bedel yalnızca yerden atılmada var, havada atılmak bedava.
+3. Havada atılıp bir engelin ötesinde yere basmak ya da duvara tutunmak denemede bir kez 0,8 puan getiriyor. Düz yerde atılmak bunu getirmiyor.
+
+Deneme odasında 80 bin adım sonundaki başarı, ayrı tekrarlarda:
+
+| Sürüm | Başarı |
+| --- | --- |
+| Şu an çalışan | %17, %22 |
+| Yalnızca 1 | %42, %53 |
+| Yalnızca 2 ve 3 | %34, %12 |
+| Üçü birden | %37, %57, %33, %20 |
+
+Yani farkı 1. değişiklik yaratıyor gibi, ama tekrar sayısı az. 2 ve 3'ün ek yararı bu odada görülmedi. Gerçek oyunda henüz denenmedi.
+
 **Odaların ortası hiç çalışılmıyordu.** 10a, 11 ve 12 baştan 20'şer denemede hiç bitmedi. Çıkışa yakın zeminlerden başlatınca ise neredeyse hep bitti (6'da 6, 69'da 65, 36'da 36). Oda içi denemeler yalnızca ayakta durulan yerlerden başlıyordu, zor kısımlar ise havada ve duvarda. Havadan başlatınca bazen geçilen ara noktalar bulundu: 10a'da çıkışa 20-24, 11'de 30-49 karo kala. Yeni sürüm bu noktalardan başlatıp geriye doğru ilerliyor. Bu sürüm 28 Aralık 13.20'de gerçek oyunda çalışmaya başladı. İlk dakikalarda 10a çıkışa 20, 11 ise 40 karo kaladan en az yarı yarıya bitiriliyor, ikisi de bu sürümde baştan henüz geçilmedi. 12 baştan %11 başarıyla geçiliyor, bu artış eski sürümün sonunda başlamıştı.
 
 **Yeni sürüm ilk denemede çöktü.** Hiç denemesi bitmemiş bir oda olunca ilk tablo yazılırken sıfıra bölünüyordu. Kurulum betiği de taşıdığı kaydı bulamıyordu. Eğitim önceki sürüme ve sağlam kayda döndürüldü, yaklaşık 5 dakika kaybedildi. İki hata düzeltildi, ilki için test eklendi.
