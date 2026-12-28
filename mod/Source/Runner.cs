@@ -1,8 +1,10 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using Monocle;
@@ -19,6 +21,8 @@ public sealed class Runner {
     private const int ResetLimitMs = 60_000; // oda bu sürede hazır olmazsa hata
     private const int ReloadLimit = 600; // hızlı açılış bu kadar karede bitmezse bölüm baştan yüklenir
     private const int ControlLimit = 600; // oda geçişi ve ara sahnede beklenecek en uzun süre
+
+    private static readonly FieldInfo DepthCounts = typeof(Scene).GetField("actualDepthLookup", BindingFlags.Instance | BindingFlags.NonPublic);
 
     private enum Phase { Idle, Resetting, Stepping }
 
@@ -143,6 +147,12 @@ public sealed class Runner {
         // Oyuncunun kaydına yazılmasın diye oyunun ayrı "debug" kaydı kullanılır
         if (SaveData.Instance is not { DebugMode: true }) SaveData.InitializeDebugMode(loadExisting: false);
 
+        // Bazı tehlikelerin düzeni rastgele başlar. Aynı yerden başlayan deneme hep aynı düzeni görsün, başlangıç
+        // kayınca düzen de değişsin
+        float px = pos?.X ?? 0f, py = pos?.Y ?? 0f;
+        int seed = name.Aggregate(17, (sum, letter) => unchecked(sum * 31 + letter));
+        Calc.Random = new Random(unchecked((seed * 31 + (int) (px * 8f)) * 31 + (int) (py * 8f)));
+
         reloading = Engine.Scene is Level level && level.Session.Area == key;
         // Oyuncu geçiş başlarken öldüyse yarım kalan geçiş, olmayan oyuncuyu arayıp oyunu çökertir
         if (Engine.Scene is Level { Transitioning: true } moving) new DynamicData(typeof(Level), moving).Set("transition", null);
@@ -211,6 +221,9 @@ public sealed class Runner {
         // Sahnenin saati binlerce denemede hiç sıfırlanmazsa ondalıkları yetmez olur: bir kare toplanınca bazen iki
         // kare ilerler, bazen hiç. Badeline oyuncuyu bu saatle izler, düzenli tehlikeler de ona göre yanıp söner
         level.TimeActive = level.RawTimeActive = 0f;
+        // Aynı derinlikteki nesnelerin sırası, sahneye giren her nesneyle büyüyen bir ekle belirlenir. Bir milyon
+        // nesneden sonra ek 1'i geçer ve komşu derinliklerle karışır, nesneler başka sırayla işlenir
+        ((IDictionary) DepthCounts.GetValue(level)).Clear();
         level.LoadLevel(Player.IntroTypes.Respawn);
         if (level.Entities.FindFirst<WindController>() is { } wind) wind.SnapWind();
         else level.Wind = Vector2.Zero;
@@ -240,6 +253,8 @@ public sealed class Runner {
             player.Position = pos;
             player.Speed = startSpeed;
         }
+        // Önceki denemenin son bastığı tuşlar oyunun belleğinde birkaç kare daha bekler
+        foreach (VirtualButton button in new[] { Input.Jump, Input.Dash, Input.Grab, Input.Talk, Input.CrouchDash }) button?.ConsumeBuffer();
         phase = Phase.Idle;
         bridge.Send(RoomMessage(level));
         bridge.Send(StateMessage(level, player, false));
