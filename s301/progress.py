@@ -25,7 +25,7 @@ class Progress(BaseCallback):
     yeni odanın son 100 denemedeki başarısı bu orana ulaşınca rotadaki sıradaki oda açılır.
     Model bir odada `patience` adım boyunca takılırsa sıradaki oda yine açılır, ama öğrenilmemiş
     çok oda birikmişse açılmaz: hepsi birden çalışılınca eski odalar unutuluyor. Başarısı düşük
-    odalar daha sık çalışılır.
+    odalar daha sık çalışılır. Öğrenilmiş bir oda gerilemişse toparlanana kadar yeni oda açılmaz.
 
     Öğrenilmiş odaların hepsi iyiyken modelin bir kopyası saklanır. Bir oda bozulur ve
     toparlanmazsa eğitim kendiliğinden o kopyaya döner. `out` verilirse kopya diske de yazılır.
@@ -98,7 +98,9 @@ class Progress(BaseCallback):
         learned = self._learned(newest)
         waiting = sum(not self._learned(room) for room in self.rooms[:self.legs])
         stuck = self.num_timesteps - self.opened >= self.patience and waiting < STUCK_LIMIT
-        if (learned or stuck) and self.legs < len(self.rooms):
+        # Eskiler gerilerken yeni oda açılırsa unutma hızlanıyor
+        steady = all(self._rate(room) >= self.unlock for room in self.rooms[:self.legs] if room in self.learned)
+        if (learned or stuck) and steady and self.legs < len(self.rooms):
             self.legs += 1
             self.opened = self.num_timesteps
             why = "öğrenildi" if learned else "geçilemedi, sonra yine denenecek"
@@ -143,10 +145,12 @@ class Progress(BaseCallback):
             learned = [self._learned(room) for room in open_rooms]
             # Öğrenilmiş odalar çoğaldıkça denemelerin çoğunu almasın. Başarısı biraz düşen oda yine sık oynanır
             weights = np.array([(1.15 if done else 1.25) - self._rate(room) for room, done in zip(open_rooms, learned)])
-            known = np.array(learned)
-            if known.any() and not known.all():
-                # Oda sayısı arttıkça öğrenilmişler denemelerin en çok yarısını alır
-                weights[known] *= min(1, weights[~known].sum() / weights[known].sum())
+            new = ~np.array(learned)
+            fine = np.array([self._rate(room) >= HEALTHY for room in open_rooms]) & ~new
+            if fine.any() and new.any():
+                # Oda sayısı arttıkça iyi durumdaki odalar denemelerin en çok üçte ikisini alsın. Yarısı az geldi,
+                # odalar unutuldu. Gerileyenin payı kısılmaz
+                weights[fine] *= min(1, 2 * weights[new].sum() / weights[fine].sum())
             self.training_env.env_method("set_legs", weights.tolist(), learned)
 
     def _learned(self, room: str) -> bool:

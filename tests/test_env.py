@@ -801,3 +801,53 @@ def test_one_route_covers_several_chapters(port, tmp_path):
     (tmp_path / "a.json").write_text('{"5": 1}', encoding="utf-8")
     (tmp_path / "b.json").write_text('{"5": 2}', encoding="utf-8")
     assert load_paths([str(tmp_path / "a.json"), f"2:{tmp_path / 'b.json'}"]) == {"5": 1, "2:5": 2}
+
+
+def test_games_stay_in_a_chapter_for_a_while(port):
+    env = make(port, route=["5", "6", c.FINISH, "2:5", "2:6"], start_jitter=0)
+    env.set_legs([1.0, 1.0, 2.0], [True, True, False])
+    env.reset(seed=0)
+    legs = [env._pick_leg() for _ in range(6000)]
+    second = np.array(legs) == 3
+    assert np.abs(np.diff(second.astype(int))).sum() <= 6000 / 30
+    assert 0.35 < second.mean() < 0.65
+    env.close()
+
+
+def test_rooms_that_got_worse_keep_their_share():
+    from s301.progress import Progress
+
+    p = Progress([*"abcdefghijklmnopqrstuvwxyz"], 0.7, legs=26)
+    p._init_callback()
+    for room in p.rooms:
+        p.recent[room].extend([(True, 0)] * 100)
+        p._learned(room)
+    p.recent["b"].extend([(False, 9)] * 40)  # öğrenilmişti, geriledi
+    p.recent["y"].extend([(False, 9)] * 100)
+    sent = []
+    p.unlock, p.model = 0.7, type("M", (), {"get_env": lambda _: type("E", (), {"env_method": lambda _, *a: sent.append(a)})()})()
+    p._share()
+    _, weights, learned = sent[0]
+    assert weights[1] == pytest.approx(0.55) and learned[1]
+    assert not learned[24]
+    fine = sum(w for i, w in enumerate(weights) if i not in (1, 24))
+    assert fine <= 2 * weights[24] + 1e-6
+
+
+def test_no_room_opens_while_an_old_one_gets_worse():
+    from s301.progress import Progress
+
+    p = Progress(["a", "b", "c", "d"], 0.7, legs=2)
+    p._init_callback()
+    p.opened, p.num_timesteps, p._protect = 0, 5, lambda: None
+    p._share = lambda: None
+    p.model = type("M", (), {"logger": type("L", (), {"record": lambda *_: None})()})()
+    p.recent["a"].extend([(True, 0)] * 100)
+    p._learned("a")
+    p.recent["b"].extend([(True, 0)] * 100)
+    p.recent["a"].extend([(False, 9)] * 40)
+    p._on_rollout_end()
+    assert p.legs == 2
+    p.recent["a"].extend([(True, 0)] * 100)
+    p._on_rollout_end()
+    assert p.legs == 3

@@ -18,6 +18,7 @@ STATES = (3, 4, 5, 7, 9, 10, 19)  # yüzme, balonda, kırmızı balonda, fırlat
 VEC = 33 + len(STATES)
 LEAP_TILES = 2  # atılmayla varılan yer, denemede daha önce varılan sağlam yerlerden en az bu kadar yakın olmalı
 BAND = 3  # içeriden başlangıçlar çıkışa uzaklıklarına göre bu kadar karoluk bantlara ayrılır
+AREA_STAY = 30  # bölüm değişince oyun bölümü baştan yükler, bu kadar deneme aynı bölümde kalınır
 GUIDE_FRAMES = 8  # yolu gösterilen odada karo başına en az bu kadar kare tanınır, uzun odalar süreye takılmasın
 PATH_SHARE = 0.7  # yolu gösterilen odada, içeriden başlayan denemelerin bu kadarı o yoldan başlar
 PATH_TRIES = 3  # yol üst üste bu kadar kez tutmazsa bırakılır
@@ -83,6 +84,7 @@ class CelesteEnv(gym.Env):
         self._begun: int | None = None  # içeriden başlanan uzaklık bandı
         self.legs = playable(self.cfg.route)
         self._leg_odds: np.ndarray | None = None  # self.legs sırasıyla. None: bütün odalar eşit
+        self._area, self._stay = None, 0  # çalışılan bölüm ve orada kalan deneme sayısı
         self._learned: list[bool] = []  # öğrenilen odalarda keşif ödülü verilmez
         self._visits: dict[str, dict[tuple, int]] = {}
         self._carriers: set[str] = set()  # hareketli bir bloğa binilmiş odalar
@@ -256,7 +258,14 @@ class CelesteEnv(gym.Env):
     def _pick_leg(self) -> int:
         if self._leg_odds is None:
             return int(self.np_random.choice(self.legs))
-        return self.legs[self.np_random.choice(len(self._leg_odds), p=self._leg_odds)]
+        odds = self._leg_odds
+        areas = np.array([area_of(self.cfg.route[leg], self.cfg.area) for leg in self.legs[:len(odds)]])
+        if self._stay <= 0 or not odds[areas == self._area].sum():
+            # Bölümler, odalarının toplam payı kadar gelir
+            self._area, self._stay = areas[self.np_random.choice(len(odds), p=odds)], AREA_STAY
+        self._stay -= 1
+        odds = np.where(areas == self._area, odds, 0)
+        return self.legs[self.np_random.choice(len(odds), p=odds / odds.sum())]
 
     def step(self, action):
         cfg, rw = self.cfg, self.cfg.reward
