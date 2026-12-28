@@ -5,7 +5,7 @@
 param([string]$Checkpoint = '', [int]$Rooms = 0, [int]$Copies = 10, [switch]$Chapter2)
 $ErrorActionPreference = 'Stop'
 if ($Checkpoint) { $Checkpoint = (Resolve-Path $Checkpoint).Path }
-$commit = 'f812b60c047af30abcfa97f47777d1471e856e3a'
+$commit = '00ebff997fc208819c2c4c274bff5cb61420dbf5'
 $base = "https://raw.githubusercontent.com/ufuksagcan/S301/$commit"
 $root = Join-Path $HOME 'Downloads\s301-test\s301-test'
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Celeste'
@@ -13,17 +13,17 @@ $dll = Join-Path $game 'Mods\S301Bridge\bin\S301Bridge.dll'
 $files = @{
   's301/__main__.py'       = '8a8731f14ad39c35b8ebe2f4fe8d40319ac039897d08890196c7749f5e305eda'
   's301/client.py'         = '6460a29af530528420a5fb4ad4f31ddcffcf5b2b37fd4bd928b537c26e0e65d3'
-  's301/env.py'            = '6b8efedcc4faa6649bbf737a9473619585ae30541c4a38d71ad2f207735a2024'
+  's301/env.py'            = '6d20195e59dff62a1a0814224378ee7efaa1cafbecd47985bf057e09bf9eeb92'
   's301/fake_game.py'      = '387d9096ac10d6a97eda96516abf8fa9bc7d27e3b0acd8fdb634d4a223039270'
   's301/launch.py'         = 'd19a8b4fd97c56e02011361af92fb287fea1889277df187be5afca7ee200600a'
   's301/model.py'          = '29d1886f29e037aeb048b337a0982408e61668db7f80cba3afea434dc6a0f103'
   's301/navigation.py'     = 'c1e6f9498af5e15a5e83ab2b3840246d9b9c94152a3016eb0cbde5818e7bc491'
   's301/search.py'         = 'a5ff9d1d48b6184a185dd8f2acb3e807fa2919384b39f5c0b6693bb5755d5fed'
   's301/merge.py'         = '166e78ff0987bfd160ac03d8ac279908cbc3b51868fc9d272c59e86315d38507'
-  's301/progress.py'       = '892f4ca731e8c84a6cfb10625f618daf91c18817d1e84934fb1d3521bb10847a'
+  's301/progress.py'       = 'b9faa0fc9d5e4f99423b93dbeb42634ce212cba5d902941ab91f157f29219c2d'
   'yollar/bolum1.json'     = '3e680a2ee4e3f989bd0954551519b9ba3f33f91c2268a447cea8e46d3fa28a85'
   'yollar/bolum2.json'     = 'dcf5a5d9876a23a69bf0bfe68117d8b64a311faebdeba1b7262120bb6ce5bdda'
-  'yollar/bolum3.json'     = 'f933f6a9421f309c9e50f504e6dcdf8566b2037d6a361d913f38c1c1a36f2771'
+  'yollar/bolum3.json'     = '7d51b3d443226917a51e4e23fd90f32f0f17fd30dc2aba6674cc89a95961b724'
   'mod/bin/S301Bridge.dll' = '0080c3598797b176bc2cf1ded04dbd06dfcaa9982b4b2df99052332b8ea52100'
 }
 Set-Location $root
