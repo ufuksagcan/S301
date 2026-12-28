@@ -396,13 +396,14 @@ class CelesteEnv(gym.Env):
         if guide and now != self._asked:
             # Durum yalnızca yakındaki nesneleri gösterir, kalan işlerin hepsi odada yazar
             rest = self.game.room().entities if self.state.goals else []
-            self._goals_left = tuple(sorted((e[1] + e[3] / 2, e[2] + e[4] / 2) for e in rest if e[0] == c.GOAL and e[7] == 1))
+            self._goals_left = goal_spots(rest)
             self._asked = now
         left = self._goals_left if guide else ()
         if (*key, left) not in self._fields:
             target = room_of(key[1])
+            done = tuple(g for g in goal_spots(self.room.entities) if g not in left)
             self._fields[*key, left] = (
-                guided_field(self.room, target, guide, left) if guide else distance_field(self.room, target))
+                guided_field(self.room, target, guide, left, done) if guide else distance_field(self.room, target))
         self.field = self._fields[*key, left]
 
     def _distance(self) -> float:
@@ -560,6 +561,11 @@ def window(a: np.ndarray, r0: int, c0: int, fill) -> np.ndarray:
 def room_of(entry: str) -> str:
     """Rotadaki yazının oda adı: "2:0#2" -> "0"."""
     return entry.split(":")[-1].split("#")[0]
+
+
+def goal_spots(entities: list) -> tuple[tuple[float, float], ...]:
+    """Basılacak düğmelerin, alınacak anahtarların ortası."""
+    return tuple(sorted((e[1] + e[3] / 2, e[2] + e[4] / 2) for e in entities if e[0] == c.GOAL and e[7] == 1))
 
 
 def area_of(entry: str, default: int) -> int:

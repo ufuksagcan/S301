@@ -768,11 +768,14 @@ def test_guided_distance_leads_to_the_switches_before_the_closed_door(port):
     tiles = ["".join("1" if r == 11 else "0" for _ in range(20)) for r in range(12)]
     room = c.Room("a", 0, 0, 160, 96, tiles, [(20, 88)], [{"name": "b", "x": -80, "y": 0, "w": 80, "h": 96}], [])
     points, switch = [(36, 86), (148, 86), (148, 14), (4, 14)], (148, 80)
-    shut, opened = guided_field(room, "b", points, (switch,)), guided_field(room, "b", points)
+    shut, opened = guided_field(room, "b", points, (switch,)), guided_field(room, "b", points, (), (switch,))
     assert shut[1, 0] > shut[10, 4] > shut[10, 17]
-    assert opened[1, 0] < 1 and abs(opened[10, 18] - shut[10, 18]) < 1  # düğmeye değince uzaklık sıçramaz
-    far = guided_field(room, "b", points, ((80, 300),))
-    assert (far == opened).all()  # yoldan uzaktaki iş beklenmez
+    assert opened[1, 0] < 1 and abs(opened[9, 18] - shut[9, 18]) < 2  # düğmeye değince uzaklık sıçramaz
+    plain, far = guided_field(room, "b", points), guided_field(room, "b", points, ((80, 300),))
+    assert (far == plain).all()  # yoldan uzaktaki iş beklenmez
+    # Yol düğmenin 3 karo altından geçiyorsa önce düğmeye çıkılır, sonra yola dönülür
+    aside = guided_field(room, "b", points, ((84, 58),))
+    assert aside[6, 10] < aside[8, 10] < aside[10, 10] < aside[10, 5] and aside[10, 14] > aside[10, 10]
 
     env = make(port, start_jitter=0)
     env.reset(seed=0)

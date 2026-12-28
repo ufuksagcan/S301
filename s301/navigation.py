@@ -13,7 +13,7 @@ import numpy as np
 from .client import FINISH, HAZARD, JUMPTHRU, SOLID, Room
 
 TILE = 8
-ON_WAY = 6  # gösterilen yola bu kadar karodan yakın düğme ve anahtarlar yolun parçasıdır
+ON_WAY = 10  # gösterilen yola bu kadar karodan yakın düğme ve anahtarlar yolun parçasıdır, ötekiler çilek içindir
 
 
 def solid_grid(room: Room) -> np.ndarray:
@@ -105,18 +105,46 @@ def distance_field(room: Room, target: str) -> np.ndarray:
     return dist if _reaches_spawn(room, dist) else _spread(room, target, walls)
 
 
+def with_goals(points: list[tuple[float, float]], goals) -> tuple[list[tuple[float, float]], dict[tuple, int]]:
+    """Düğme ve anahtarları gösterilen yola ekler. Yolu ve her işin yoldaki sırasını döner.
+
+    Video yolu düğmenin biraz ötesinden geçmiş görünebilir. O zaman yolun en yakın yerinden düğmeye gidip dönülür.
+    """
+    way, spots = [tuple(p) for p in points], []
+    for goal in goals:
+        best = None
+        for i, (a, b) in enumerate(zip(way, way[1:])):
+            a, b = np.array(a, dtype=float), np.array(b, dtype=float)
+            part = np.clip(np.dot(np.subtract(goal, a), b - a) / max(np.dot(b - a, b - a), 1e-6), 0, 1)
+            near = a + part * (b - a)
+            gap = float(np.abs(near - goal).sum())
+            if best is None or gap < best[0] - TILE:  # yol yanından iki kez geçiyorsa iş ilk geçişte biter
+                best = gap, i + part, tuple(near)
+        if best and best[0] <= ON_WAY * TILE:
+            spots.append((best[1], tuple(goal), best[2]))
+    places = {}
+    for added, (at, goal, near) in enumerate(sorted(spots)):
+        i = int(min(at, len(points) - 2)) + 1 + 3 * added
+        way[i:i] = [near, goal, near]
+        places[goal] = i + 1
+    return way, places
+
+
 def guided_field(room: Room, target: str, points: list[tuple[float, float]],
-                 goals: tuple[tuple[float, float], ...] = ()) -> np.ndarray:
+                 left: tuple[tuple[float, float], ...] = (), done: tuple[tuple[float, float], ...] = ()) -> np.ndarray:
     """Her karodan çıkışa kalan yol, gösterilen yolu izleyerek.
 
     En kısa yol her zaman oynanabilen yol değildir, bazen önce çıkıştan uzaklaşmak gerekir. `points`
     karakterin sırayla geçtiği yerlerdir (piksel, ayak hizası). Yolun dışındaki bir karo, duvarların
     çevresinden kendisine en yakın yol noktasına bağlanır: değeri oraya uzaklığı ile oradan kalan yoldur.
-    `goals` kapıyı kapalı tutan düğmelerin ve anahtarların yeridir. Yolun ilk kalan işten sonrası henüz
-    sayılmaz, yoksa kapalı kapının önünde beklemek çıkışa yaklaşmak gibi görünür.
+
+    `left` ve `done` kapıyı kapalı tutan düğmelerin, anahtarların kalanları ve bitenleridir. Yolun yalnızca
+    son biten iş ile ilk kalan iş arası sayılır. Yoksa kapalı kapının önünde beklemek çıkışa yaklaşmak gibi
+    görünür, yolun aynı yerden iki kez geçtiği odalarda da hangi geçişte olunduğu karışır.
     """
     walls = solid_grid(room)
     rows, cols = walls.shape
+    points, places = with_goals(points, (*left, *done))
     way = [((y - 6 - room.y) / TILE, (x - room.x) / TILE) for x, y in points]
     try:
         ends = [cell for cell in exit_cells(room, target) if not walls[cell]]
@@ -126,23 +154,18 @@ def guided_field(room: Room, target: str, points: list[tuple[float, float]],
         r, k = min(ends, key=lambda cell: abs(cell[0] + 0.5 - way[-1][0]) + abs(cell[1] + 0.5 - way[-1][1]))
         way.append((r + 0.5, k + 0.5))
 
-    left, line = 0.0, []  # yolun karoları sondan başa, oradan çıkışa kalan yolla
-    for a, b in zip(way[::-1], way[-2::-1]):
+    first = min((places[g] for g in left if g in places), default=len(way))  # yolun ilk kalan işi
+    last = max((places[g] for g in done if places.get(g, first) < first), default=0)  # ondan önce biten son iş
+    rest, near = 0.0, {}  # karo -> oradan çıkışa kalan yol
+    for n in range(len(way) - 2, -1, -1):
+        a, b = way[n + 1], way[n]
         size = abs(b[0] - a[0]) + abs(b[1] - a[1])
         parts = max(int(size * 2), 1)
-        for i in range(parts + 1):
-            cell = tuple(int((a[n] + (b[n] - a[n]) * i / parts) // 1) for n in (0, 1))
+        for i in range(parts + 1) if last <= n < first else ():
+            cell = tuple(int((a[m] + (b[m] - a[m]) * i / parts) // 1) for m in (0, 1))
             if 0 <= cell[0] < rows and 0 <= cell[1] < cols and not walls[cell]:
-                line.append((cell, left + size * i / parts))
-        left += size
-    first = 0
-    for x, y in goals:
-        gaps = [abs(r + 0.5 - (y - room.y) / TILE) + abs(k + 0.5 - (x - room.x) / TILE) for (r, k), _ in line]
-        if gaps and min(gaps) <= ON_WAY:  # yoldan uzaktaki işler çilek içindir
-            first = max(first, gaps.index(min(gaps)))
-    near = {}
-    for cell, rest in line[first:]:
-        near.setdefault(cell, rest)
+                near.setdefault(cell, rest + size * i / parts)
+        rest += size
     if not near:
         raise ValueError(f"{room.name} odasında gösterilen yol duvarların içinde")
 
