@@ -72,7 +72,8 @@ def config(args, index: int = 0) -> EnvConfig:
         route=args.route.split(","), area=args.area, mode=args.mode, port=args.port + index,
         frames_per_action=args.frames_per_action, max_frames=args.max_frames,
         chain=getattr(args, "chain", False), explore=getattr(args, "explore", 0.0),
-        guides=load_guides(args.guide, args.area), hold=getattr(args, "hold", 0.0), paths=load_paths(getattr(args, "paths", None)),
+        guides=load_guides(args.guide, args.area), hold=getattr(args, "hold", 0.0),
+        flow=getattr(args, "flow", 0.0), paths=load_paths(getattr(args, "paths", None)),
         reward=Reward(novelty=getattr(args, "novelty", 0.0), same_death=-getattr(args, "same_death", 0.0),
                       dash=-getattr(args, "dash_cost", 0.0), leap=getattr(args, "leap", 0.0)),
     )
@@ -309,6 +310,8 @@ def main() -> None:
     p.add_argument("--explore", type=float, default=0.5,
                    help="öğrenilmemiş odada, odanın içindeki bir yerden başlayan denemelerin oranı")
 
+    p.add_argument("--flow", type=float, default=0.5,
+                   help="odanın başından başlayan denemelerin bu kadarına önceki odadan koşarak girilir")
     p.add_argument("--hold", type=float, default=0.5,
                    help="hareketli bloklu odada o denemelerin bu kadarı odanın başından başlar, "
                         "model bindiği blokta rastgele bir süre bekletilir. 0 kapatır")

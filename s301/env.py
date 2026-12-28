@@ -56,6 +56,7 @@ class EnvConfig:
     paths: dict[str, dict] = field(default_factory=dict)  # oda -> gösterilen yol, bkz. search.save
     explore: float = 0.0  # öğrenilmemiş odada denemelerin bu kadarı odanın içindeki bir yerden başlar
     hold: float = 0.0  # o denemelerin bu kadarı odanın başından başlar, model bindiği blokta bekletilir
+    flow: float = 0.0  # odanın başından başlayan denemelerin bu kadarına önceki odadan koşarak girilir
     chain: bool = False  # True: rotayı tek seferde oyna, False: her deneme tek oda
     reward: Reward = field(default_factory=Reward)
 
@@ -84,6 +85,8 @@ class CelesteEnv(gym.Env):
         self._begun: int | None = None  # içeriden başlanan uzaklık bandı
         self.legs = playable(self.cfg.route)
         self._leg_odds: np.ndarray | None = None  # self.legs sırasıyla. None: bütün odalar eşit
+        self._ahead: int | None = None  # önceki odadan girilecek asıl oda, bkz. _run_in
+        self.won = False
         self._area, self._stay = None, 0  # çalışılan bölüm ve orada kalan deneme sayısı
         self._learned: list[bool] = []  # öğrenilen odalarda keşif ödülü verilmez
         self._visits: dict[str, dict[tuple, int]] = {}
@@ -92,7 +95,10 @@ class CelesteEnv(gym.Env):
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
+        if seed is None and self._ahead is not None and self.won and self.leg < self._ahead:
+            return self._go_on(), {}
         self.leg = 0 if self.cfg.chain else self._pick_leg()
+        self._ahead, self.won, self.flowed = None, False, False
         # Ödül düzeni deneme ortasında değişmesin diye baştan seçilir. None: odalar açılıp kapanmıyor
         self.learned = None if self._leg_odds is None else self._learned[self.legs.index(self.leg)]
         name = self.cfg.route[self.leg]
@@ -100,6 +106,9 @@ class CelesteEnv(gym.Env):
         inside = self._places.get(name) if not self.learned else None
         self.from_start = not (inside and self.np_random.random() < self.cfg.explore)
         self._begun = None
+        if self.from_start and self.learned is not None and self.np_random.random() < self.cfg.flow:
+            self._run_in()
+            name = self.cfg.route[self.leg]
         # Blokta bekletilen denemeler modelin kendi başarısı değildir, from_start sayılmazlar
         self.holding = not self.from_start and name in self._carriers and self.cfg.hold > 0
         if not self.from_start and not (self.holding and self.np_random.random() < self.cfg.hold):
@@ -129,14 +138,42 @@ class CelesteEnv(gym.Env):
         if name not in self._starts and self.from_start:
             self._starts[name] = self._find_starts(room)
             self._places[name] = self._inside() if self.cfg.explore else {}
+        self.last = action_of(keys[-1] if keys else 0)
+        self._begin()
+        return self._obs(), {}
+
+    def _begin(self) -> None:
+        """Denemenin sayaçlarını sıfırlar."""
         self._seen: set[tuple] = set()
         self._novelty()  # başlangıç karosu ödül getirmez
         self.rode = False
         self.goals, self.earned = self.state.goals, 0.0
-        self.last = action_of(keys[-1] if keys else 0)
         self.frames = self.room_frames = 0
         self.dashes, self.first_dash = 0, None
-        return self._obs(), {}
+
+    def _run_in(self) -> None:
+        """Seçilen odaya bir ya da iki oda geriden, koşarak girilmesini sağlar.
+
+        Gerçek oyunda oyuncu odaya durarak değil hızla, havada ya da atılma hakkı bitmiş girer. Yalnızca doğuş
+        noktasından çalışan model her odayı tek tek geçiyor ama bölümü tek seferde bitiremiyor.
+        """
+        back = 2 if self.np_random.random() < 0.3 else 1
+        first = self.leg
+        while back and first - 1 in self.legs and self._learned[self.legs.index(first - 1)]:
+            first, back = first - 1, back - 1
+        if first < self.leg:
+            self._ahead, self.leg = self.leg, first
+            self.learned = True
+
+    def _go_on(self) -> dict:
+        """Yeni denemeyi oyunu sıfırlamadan, biten odanın bıraktığı yerden başlatır."""
+        self.leg += 1
+        self.learned = self._learned[self.legs.index(self.leg)]
+        self.from_start, self.holding, self._begun = True, False, None
+        self.won, self.flowed = False, True
+        self._enter(self.game.room())
+        self._begin()
+        return self._obs()
 
     def _open(self, pos=None, speed=(0.0, 0.0)) -> tuple[c.Room, c.State]:
         """Sıradaki odayı, oyuncu rotanın önceki odalarından geçmiş gibi açar."""
@@ -314,13 +351,14 @@ class CelesteEnv(gym.Env):
             self.dist = self._distance()
             reward += rw.tile * (before - self.dist) + self._novelty() + self._goal() + self._leap()
 
+        self.won = success
         if self._begun is not None and done:
             self._remember(success)
         info = {
             "is_success": success, "frames": self.frames, "room": self.cfg.route[self.leg],
             "dead": s.dead, "from_start": self.from_start, "dist": self.dist,
             "no_dash": s.dead and s.dashes == 0, "begin": None if self._begun is None else self.begin,
-            "dashes": self.dashes, "first_dash": self.first_dash,
+            "flowed": self.flowed, "dashes": self.dashes, "first_dash": self.first_dash,
         }
         return self._obs(), float(reward), done, False, info
 

@@ -862,3 +862,34 @@ def test_no_room_opens_while_an_old_one_gets_worse():
     p.recent["a"].extend([(True, 0)] * 100)
     p._on_rollout_end()
     assert p.legs == 3
+
+
+def test_rooms_are_also_entered_running_from_the_room_before(port):
+    env = make(port, route=["5", "6", "7"], start_jitter=0, flow=1.0)
+    env.set_legs([0.0, 1.0], [True, False])
+    resets, reset = [], env.game.reset
+    env.game.reset = lambda *a: resets.append(a[2]) or reset(*a)
+    env.reset(seed=0)
+    assert env.cfg.route[env.leg] == "5" and env.learned
+    done = False
+    while not done:
+        *_, done, _, info = env.step([2, 0, 0, 0, 0])
+    assert info["is_success"] and info["room"] == "5" and not info["flowed"]
+    opened = len(resets)
+    obs, _ = env.reset()
+    assert len(resets) == opened  # oyun sıfırlanmadı, hız korundu
+    assert env.state.room == "6" and env.state.vx > 60 and env.learned is False
+    assert env.observation_space.contains(obs) and env.dist > 0
+    *_, info = env.step([2, 0, 0, 0, 0])
+    assert info["flowed"] and info["from_start"] and info["room"] == "6"
+    done = False
+    while not done:
+        *_, done, _, info = env.step([2, 0, 0, 0, 0])
+    assert not info["is_success"]
+    env.reset()
+    assert len(resets) == opened + 1 and resets[-1] == "5"  # ölünce yeniden baştan
+    env.set_legs([0.0, 1.0], [False, False])
+    env.reset()
+    env.reset()
+    assert env.cfg.route[env.leg] == "6"  # önceki oda öğrenilmemişse oradan girilmez
+    env.close()
