@@ -16,6 +16,9 @@ from .env import CelesteEnv, EnvConfig, Reward
 from .navigation import TILE, distance_field
 
 
+TARGET_KL = 0.02  # bir güncelleme davranışı bundan çok değiştirirse erken biter, öğrenilen odalar bir anda bozulmaz
+
+
 def open_env(cfg: EnvConfig, fake: bool) -> CelesteEnv:
     if fake:
         from .fake_game import serve
@@ -29,6 +32,9 @@ def make_env(cfg: EnvConfig, fake: bool):
         import torch
         from stable_baselines3.common.monitor import Monitor
 
+        from .launch import full_speed
+
+        full_speed()
         torch.set_num_threads(1)
         return Monitor(open_env(cfg, fake), info_keywords=("is_success", "frames", "from_start"))
 
@@ -131,7 +137,10 @@ def train(args) -> None:
     """Modeli eğitir. Oyunlardan biri çökerse hepsini yeniden açıp kaldığı yerden sürdürür."""
     import torch
 
+    from .launch import full_speed
+
     stay_awake()
+    full_speed()
     torch.set_num_threads(args.threads)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -163,10 +172,11 @@ def learn(args, out: Path) -> None:
         if args.resume:
             model = load(args.resume, envs, args.device)
             model.ent_coef = args.entropy
+            model.target_kl = TARGET_KL
         else:
             model = PPO(
                 "MultiInputPolicy", envs, n_steps=512, batch_size=512, n_epochs=5, learning_rate=3e-4,
-                gamma=0.995, ent_coef=args.entropy, seed=args.seed, device=args.device, verbose=1,
+                gamma=0.995, ent_coef=args.entropy, target_kl=TARGET_KL, seed=args.seed, device=args.device, verbose=1,
                 policy_kwargs={"features_extractor_class": Extractor, "net_arch": [128, 128]},
             )
         if args.first_step is None:

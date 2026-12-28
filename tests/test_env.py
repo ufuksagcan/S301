@@ -445,3 +445,21 @@ def test_opening_doors_pays_once_and_is_lost_on_death(port):
     env.state.goals = 2
     assert env._goal() == 0 and env.earned == 1.0
     env.close()
+
+
+def test_no_more_rooms_open_while_many_are_unlearned():
+    from types import SimpleNamespace
+    from s301.progress import Progress
+
+    def after(waiting):
+        p = Progress(list("abcdefgh"), 0.7, legs=5, patience=10)
+        p._init_callback()
+        p.opened, p.num_timesteps = 0, 100
+        p.model = SimpleNamespace(logger=SimpleNamespace(record=lambda *_: None), get_env=lambda: None)
+        p._share = lambda: None
+        for i, name in enumerate("abcde"):
+            p.recent[name].extend([(i < 5 - waiting, 0)] * 100)
+        p._on_rollout_end()
+        return p.legs
+
+    assert after(waiting=2) == 6 and after(waiting=3) == 5

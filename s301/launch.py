@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
 import re
 import subprocess
+import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -13,6 +15,23 @@ from .client import GameClient, GameError
 
 STEAM_APP_ID = "504230"  # Celeste
 COPY_SETTINGS = {"Fullscreen": "false", "WindowScale": "3", "VSync": "false", "MusicVolume": "0", "SFXVolume": "0"}
+
+
+class _Throttling(ctypes.Structure):
+    _fields_ = [("version", ctypes.c_uint32), ("control", ctypes.c_uint32), ("state", ctypes.c_uint32)]
+
+
+def full_speed(proc: subprocess.Popen | None = None) -> bool:
+    """Windows'un programı arka planda yavaşlatmasını kapatır. `proc` verilmezse bu programa uygulanır.
+
+    Penceresi gizli ya da küçültülmüş programlarda işlemci hızı ve zamanlayıcı kısılıyor, eğitim
+    birkaç kat yavaşlıyor. Ayar yalnızca o program çalışırken geçerlidir.
+    """
+    if sys.platform != "win32":
+        return False
+    handle = ctypes.c_void_p(int(proc._handle) if proc else -1)  # -1: bu program
+    off = _Throttling(1, 1 | 4, 0)  # 1: işlemci hızı, 4: zamanlayıcı
+    return bool(ctypes.windll.kernel32.SetProcessInformation(handle, 4, ctypes.byref(off), ctypes.sizeof(off)))
 
 
 @contextmanager
@@ -40,6 +59,7 @@ def games(command: list[str], count: int, first_port: int, save_root: Path,
                 "SteamAppId": STEAM_APP_ID, "SteamGameId": STEAM_APP_ID,
             }
             procs.append(subprocess.Popen(command, env=env, cwd=game_dir))
+            full_speed(procs[-1])
         deadline = time.monotonic() + timeout
         for i, proc in enumerate(procs):
             while not _ready(first_port + i):

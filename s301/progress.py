@@ -7,6 +7,7 @@ from collections import defaultdict, deque
 from stable_baselines3.common.callbacks import BaseCallback
 
 WINDOW = 100
+STUCK_LIMIT = 3  # aynı anda en çok bu kadar öğrenilmemiş oda açık durur
 
 
 class Progress(BaseCallback):
@@ -14,7 +15,8 @@ class Progress(BaseCallback):
 
     İleri noktalardan başlayanlar genel başarı oranını yüksek gösterir. `unlock` verilirse en
     yeni odanın son 100 denemedeki başarısı bu orana ulaşınca rotadaki sıradaki oda açılır.
-    Model bir odada `patience` adım boyunca takılırsa sıradaki oda yine açılır. Başarısı düşük
+    Model bir odada `patience` adım boyunca takılırsa sıradaki oda yine açılır, ama öğrenilmemiş
+    çok oda birikmişse açılmaz: hepsi birden çalışılınca eski odalar unutuluyor. Başarısı düşük
     odalar daha sık çalışılır.
     """
 
@@ -56,7 +58,8 @@ class Progress(BaseCallback):
         self.logger.record("rota/acik_oda", self.legs)
         newest = self.route[self.legs - 1]
         learned = self._learned(newest)
-        stuck = self.num_timesteps - self.opened >= self.patience
+        waiting = sum(not self._learned(room) for room in self.route[:self.legs])
+        stuck = self.num_timesteps - self.opened >= self.patience and waiting < STUCK_LIMIT
         if (learned or stuck) and self.legs < len(self.route) - 1:
             self.legs += 1
             self.opened = self.num_timesteps

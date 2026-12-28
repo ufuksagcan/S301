@@ -1,12 +1,12 @@
 # Eğitim raporu
 
-Son güncelleme: 28 Aralık 2026, 05.35 (Türkiye saati). Eğitim sürüyor.
+Son güncelleme: 28 Aralık 2026, 08.50 (Türkiye saati). Eğitim sürüyor.
 
 Model Celeste'nin 1. bölümünü (Forsaken City, A yüzü) sıfırdan, deneme yanılmayla öğreniyor. İnsan kaydı ya da TAS kullanılmıyor.
 
 ## Özet
 
-- 20 odalık rotanın ilk 12 odası öğrenildi. `8b` odasında takıldı, `9` da açıldı ve ikisi birlikte çalışılıyor.
+- 20 odalık rotanın ilk 14 odası öğrenildi. `9b`, `10a` ve `11` odalarını baştan bitiren henüz yok.
 - Rastgelelik kapalıyken ölçülen ilk 10 odada 400 denemenin 400'ü bitti.
 - Süreler oda oda ölçüldü. Bölüm henüz baştan sona tek seferde oynanmadı.
 
@@ -44,6 +44,8 @@ Bir oda, başından başlayan son 100 denemenin %70'i bitince öğrenilmiş say�
 | 6c | 13,05 milyon |
 | 7 | 13,58 milyon |
 | 8 | 14,28 milyon |
+| 8b | 14,3 ile 20,8 milyon arasında, tam adım kaydı yok |
+| 9 | 16,68 milyon |
 
 1. oda ayrı bir eğitimde, yaklaşık 250-400 bin adımda öğrenildi. Oda oda eğitim onun kaydından devam etti.
 
@@ -61,9 +63,11 @@ Birlikte kurulan değişikliklerden sonra 6a yaklaşık 200 bin adımda öğreni
 
 Hepsi aynı anda değiştiği için her birinin payı bilinmiyor.
 
-**Hareketli blokta beklemiyordu.** 8. odadan sonraki 8b odasında karakterin bloğa binip beklemesi, blok onu yukarı taşırken zıplaması gerekiyor. Model 1,5 milyon adımda baştan yalnızca 1 kez bitirdi. Model bloğun hızını görmüyordu, rastgele tuşlarla yarım saniye beklemesi de çok az rastlanan bir şeydi. Hızı gösteren sürüm bilgisayara indirildi. Bazı denemelerde modeli blokta bekleten sürüm hazır ama kurulmadı. İkisinin 8b'deki etkisi henüz ölçülmedi. Diğer bölümlerin mekanikleri için yapılanlar [MEKANIKLER.md](MEKANIKLER.md) dosyasında.
+**Hareketli blokta beklemiyordu.** 8b odasında karakterin bloğa binip beklemesi, blok onu yukarı taşırken zıplaması gerekiyor. Model 1,5 milyon adımda baştan yalnızca 1 kez bitirdi. Bloğun hızını ve fırlatma gücünü gösteren sürümden sonra odayı öğrendi, başarısı %80. Diğer bölümlerin mekanikleri için yapılanlar [MEKANIKLER.md](MEKANIKLER.md) dosyasında, henüz gerçek oyunda çalıştırılmadı.
 
-**Eğitim yavaştı.** Eğitim gizli pencerede başlatılınca Windows onu çok yavaş çalıştırıyordu. Küçültülmüş pencereye geçince hız saniyede yaklaşık 290 adımdan 890'a, sonraki düzeltmelerle 1450'ye çıktı.
+**Eski odalar birden düştü.** 20,7 milyon adımda 6. oda %0'a, 5. oda %53'e indi, 5. oda sonra toparlandı. Olası neden çok büyük güncelleme adımları ve aynı anda üç öğrenilmemiş odanın açık olması. Güncelleme büyüklüğüne ve öğrenilmemiş oda sayısına sınır kondu, etkisi henüz ölçülmedi.
+
+**Eğitim yavaştı.** Eğitim gizli pencerede başlatılınca Windows onu çok yavaş çalıştırıyordu. Küçültülmüş pencereye geçince hız saniyede yaklaşık 290 adımdan 890'a, sonraki düzeltmelerle 1450'ye çıktı. Gece çalışan sürümde yeniden 407'ye düştü. Büyük olasılıkla Windows'un güç tasarrufu: ayrı bir ölçümde aynı hesabı 7-8 kat yavaşlattı.
 
 ## Eski odaların başarısı neden düşük görünüyor
 

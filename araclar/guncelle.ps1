@@ -1,4 +1,6 @@
 # Installs one tested version and continues training. Needs internet only for the first step.
+# -From: continue from the newest checkpoint at or before this step. -Rooms: number of open rooms.
+param([int]$From = [int]::MaxValue, [int]$Rooms = 0)
 $ErrorActionPreference = 'Stop'
 $commit = '0178f58756e042277c912a928d791184ba70941f'
 $base = "https://raw.githubusercontent.com/ufuksagcan/S301/$commit"
@@ -42,7 +44,15 @@ function Stop-Training {
 }
 function Save-Run($name) {
   New-Item -ItemType Directory "runs\$name" | Out-Null
-  foreach ($p in 'runs\bolum1', 'runs\bolum1.log', 'runs\bolum1.err.log') { if (Test-Path $p) { Move-Item $p "runs\$name\" } }
+  foreach ($p in 'runs\bolum1', 'runs\bolum1.log', 'runs\bolum1.err.log') {
+    # Kapanan program dosyayi birkac saniye daha tutabilir
+    foreach ($try in 1..30) {
+      if (-not (Test-Path $p)) { break }
+      Move-Item $p "runs\$name\" -ErrorAction SilentlyContinue
+      if (Test-Path $p) { Start-Sleep 1 }
+    }
+    if (Test-Path $p) { Write-Host "Tasinamadi: $p" }
+  }
 }
 function Copy-Code($from) { Copy-Item "$from\s301\*.py" "$root\s301\" -Force; Copy-Item "$from\mod\bin\S301Bridge.dll" $dll -Force }
 
@@ -50,6 +60,7 @@ function Copy-Code($from) { Copy-Item "$from\s301\*.py" "$root\s301\" -Force; Co
 $found = Select-String -Path runs\bolum1.log -Pattern 'acik_oda\s*\|\s*(\d+)' | Select-Object -Last 1
 if (-not $found) { throw 'Open room count not found in the log. Nothing was changed.' }
 $legs = $found.Matches[0].Groups[1].Value
+if ($Rooms) { $legs = $Rooms }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $old = Join-Path $root "onceki-$stamp"
 New-Item -ItemType Directory -Force "$old\s301", "$old\mod\bin" | Out-Null
@@ -59,7 +70,8 @@ $ErrorActionPreference = 'Continue'
 Stop-Training
 $run = "bolum1-$stamp"
 Save-Run $run
-$last = Get-ChildItem "runs\$run\bolum1\model_*_steps.zip" | Sort-Object { [int]($_.BaseName -replace '\D', '') } | Select-Object -Last 1
+$last = Get-ChildItem "runs\$run\bolum1\model_*_steps.zip" |
+  Where-Object { [int]($_.BaseName -replace '\D', '') -le $From } | Sort-Object { [int]($_.BaseName -replace '\D', '') } | Select-Object -Last 1
 Write-Host "Kayit: $($last.Name), acik oda: $legs"
 Copy-Code $new
 Start-Training $last.FullName $legs
