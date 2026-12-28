@@ -40,7 +40,7 @@ def config(args, index: int = 0) -> EnvConfig:
         route=args.route.split(","), area=args.area, mode=args.mode, port=args.port + index,
         frames_per_action=args.frames_per_action, max_frames=args.max_frames,
         chain=getattr(args, "chain", False), explore=getattr(args, "explore", 0.0),
-        reward=Reward(novelty=getattr(args, "novelty", 0.0)),
+        reward=Reward(novelty=getattr(args, "novelty", 0.0), same_death=-getattr(args, "same_death", 0.0)),
     )
 
 
@@ -235,6 +235,8 @@ def main() -> None:
     p.add_argument("--entropy", type=float, default=0.01, help="hareketlerde rastgeleliği teşvik")
     p.add_argument("--novelty", type=float, default=0.3,
                    help="henüz öğrenilmemiş odada yeni yerlere girme ödülü, 0 kapatır")
+    p.add_argument("--same-death", type=float, default=0.5,
+                   help="öğrenilmemiş odada hep aynı yerde ölmenin en büyük ek cezası, 0 kapatır")
     p.add_argument("--explore", type=float, default=0.5,
                    help="öğrenilmemiş odada, odanın içindeki bir zeminden başlayan denemelerin oranı")
 

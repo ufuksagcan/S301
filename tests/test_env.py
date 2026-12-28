@@ -345,3 +345,16 @@ def test_being_carried_by_a_block_counts_as_new(port):
     s.ly = 0
     assert env._novelty() == 0
     env.close()
+
+
+def test_dying_in_the_same_place_costs_a_little_more_up_to_a_limit(port):
+    env = make(port, reward=Reward(same_death=-0.5))
+    env.reset(seed=0)
+    costs = [env._same_death() for _ in range(40)]
+    assert costs[0] == 0 and costs[5] < costs[1] < 0
+    assert min(costs) == costs[-1] == -0.5
+    env.state.x += 80
+    assert env._same_death() == 0  # başka yerde ölmek ek ceza getirmez
+    env.learned = True
+    assert env._same_death() == 0
+    env.close()

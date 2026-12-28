@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 
 import gymnasium as gym
@@ -25,6 +26,7 @@ class Reward:
     tile: float = 0.1  # çıkışa bir karo yaklaşmak, ölünce geri alınır
     novelty: float = 0.0  # az gidilmiş bir yere basmak ya da tutunmak, gidildikçe azalır
     death: float = -1.0  # daha büyüğü modeli çekingen yapıyor
+    same_death: float = 0.0  # son ölümlerin hepsi aynı yerdeyse eklenen ceza, azsa orantılı küçülür
 
 
 @dataclass
@@ -64,6 +66,7 @@ class CelesteEnv(gym.Env):
         self._leg_odds: np.ndarray | None = None  # None: bütün odalar eşit
         self._learned: list[bool] = []  # öğrenilen odalarda keşif ödülü verilmez
         self._visits: dict[str, dict[tuple, int]] = {}
+        self._deaths: dict[str, deque] = {}  # oda -> son ölümlerin karoları
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
@@ -105,6 +108,17 @@ class CelesteEnv(gym.Env):
             return rw.frame
         return rw.frame_learned if self.learned else rw.frame_new
 
+    def _same_death(self) -> float:
+        """Öğrenilmemiş odada hep aynı yerde ölmenin ek cezası. Üst sınırı `same_death` kadardır."""
+        scale = self.cfg.reward.same_death
+        if not scale or self.learned:
+            return 0.0
+        deaths = self._deaths.setdefault(self.room.name, deque(maxlen=20))
+        r, col = self._cell()
+        near = sum(abs(r - a) <= 1 and abs(col - b) <= 1 for a, b in deaths)
+        deaths.append((r, col))
+        return scale * near / deaths.maxlen
+
     def _novelty(self) -> float:
         """Bu denemede ilk kez ulaşılan yerin ödülü. Yer önceki denemelerde ne kadar az görüldüyse o kadar büyük.
 
@@ -144,7 +158,7 @@ class CelesteEnv(gym.Env):
 
         if s.dead:
             # Yaklaşma ödülü geri alınmazsa çukura koşup ölmek kârlı oluyor
-            reward += rw.death - rw.tile * max(self.begin - before, 0)
+            reward += rw.death - rw.tile * max(self.begin - before, 0) + self._same_death()
             done = True
         elif s.room == self.cfg.route[self.leg + 1]:
             reward += rw.finish + rw.tile * before
