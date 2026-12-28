@@ -12,6 +12,7 @@ import json
 import threading
 import time
 from dataclasses import dataclass, field
+from itertools import groupby
 from pathlib import Path
 
 import numpy as np
@@ -98,13 +99,11 @@ class Worker:
     def replay(self, keys: list[int]) -> bool | None:
         """Aynı tuşları baştan basar. Art arda aynı olanlar tek seferde yollanır."""
         self.begin()
-        i, result = 0, False
-        while i < len(keys) and result is False:
-            j = i
-            while j < len(keys) and keys[j] == keys[i]:
-                j += 1
-            result = self.press(keys[i], j - i)
-            i = j
+        result = False
+        for bits, same in groupby(keys):
+            result = self.press(bits, len(list(same)))
+            if result is not False:
+                break
         return result
 
     def explore(self) -> None:
@@ -127,20 +126,6 @@ class Worker:
                 return
             self.found.add(self._key(), Point(list(keys), frames, self.env.dist, self._place()))
 
-    def path(self, keys: list[int]) -> list[list[float]] | None:
-        """Yolu bir kez daha oynar, geçilen yerleri hız, atılma hakkı ve dayanıklılıkla döner."""
-        self.begin()
-        out = []
-        for bits in keys:
-            result, s = self.press(bits), self.env.state
-            if result:
-                return out
-            if result is None:
-                return None
-            if s.st in (0, 1):  # atılmanın ya da bir mekaniğin ortasından başlanamaz
-                out.append([round(s.x, 2), round(s.y, 2), round(s.vx, 1), round(s.vy, 1), s.dashes, round(s.stamina, 1)])
-        return None
-
     def _random(self) -> list[int]:
         rng = self.rng
         return [int(rng.choice(3, p=(0.2, 0.4, 0.4))), int(rng.choice(3, p=(0.45, 0.4, 0.15))),
@@ -154,8 +139,8 @@ class Worker:
         return *self.env._cell(), s.dashes, s.ground, s.st, s.riding, s.goals, s.holding
 
 
-def search(cfgs: list[EnvConfig], leg: int, seconds: float, seed: int = 0, say=print) -> tuple[Point | None, list | None]:
-    """Rotanın `leg` numaralı odasında arar, yolu ve üstündeki noktaları döner. Yol bulununca kalan sürede daha hızlısını arar."""
+def search(cfgs: list[EnvConfig], leg: int, seconds: float, seed: int = 0, say=print) -> tuple[Point | None, tuple]:
+    """Rotanın `leg` numaralı odasında arar, yolu ve oyuncunun başladığı yeri döner. Yol bulununca kalan sürede daha hızlısını arar."""
     found, end, errors = Search(), time.monotonic() + seconds, []
     workers = [Worker(cfg, leg, found, seed + i) for i, cfg in enumerate(cfgs)]
 
@@ -178,15 +163,16 @@ def search(cfgs: list[EnvConfig], leg: int, seconds: float, seed: int = 0, say=p
                 f"kayıp dönüş {found.lost}, bulunan yol: {best}")
     if errors:
         raise errors[0]
-    path = workers[0].path(found.best.keys) if found.best else None
+    if found.best and not workers[0].replay(found.best.keys):
+        say("bulunan yol yeniden oynanınca tutmadı")
+        found.best = None
     for w in workers:
         w.env.close()
-    return found.best, path
+    return found.best, workers[0].start
 
 
-def save(file: Path, room: str, best: Point, path: list) -> None:
-    """Odanın yolunu dosyaya ekler, öteki odalarınkini korur. Tuşlar ayrı dosyada durur."""
-    for target, value in ((file, path), (file.with_suffix(".tuslar.json"), {"kare": best.frames, "tuslar": best.keys})):
-        data = json.loads(target.read_text(encoding="utf-8")) if target.exists() else {}
-        data[room] = value
-        target.write_text(json.dumps(data), encoding="utf-8")
+def save(file: Path, room: str, best: Point, start: tuple) -> None:
+    """Odanın yolunu dosyaya ekler, öteki odalarınkini korur: oyuncunun başladığı yer ve her hareketin tuşları."""
+    data = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+    data[room] = {"basla": list(start), "tuslar": best.keys, "kare": best.frames}
+    file.write_text(json.dumps(data), encoding="utf-8")

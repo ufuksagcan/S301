@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from itertools import groupby
 
 import gymnasium as gym
 import numpy as np
@@ -46,7 +47,7 @@ class EnvConfig:
     frames_per_action: int = 4
     max_frames: int = 900  # oda başına
     start_jitter: int = 12  # başlangıcı en çok kaç piksel kaydıralım
-    paths: dict[str, list] = field(default_factory=dict)  # oda -> gösterilen yol: sırayla [x, y, vx, vy, atılma hakkı, dayanıklılık]
+    paths: dict[str, dict] = field(default_factory=dict)  # oda -> gösterilen yol, bkz. search.save
     explore: float = 0.0  # öğrenilmemiş odada denemelerin bu kadarı odanın içindeki bir yerden başlar
     hold: float = 0.0  # o denemelerin bu kadarı odanın başından başlar, model bindiği blokta bekletilir
     chain: bool = False  # True: rotayı tek seferde oyna, False: her deneme tek oda
@@ -87,22 +88,28 @@ class CelesteEnv(gym.Env):
         # Ödül düzeni deneme ortasında değişmesin diye baştan seçilir. None: odalar açılıp kapanmıyor
         self.learned = None if self._leg_odds is None else self._learned[self.leg]
         name = self.cfg.route[self.leg]
-        pos, speed, charge = None, (0.0, 0.0), ()
+        pos, speed, keys = None, (0.0, 0.0), []
         inside = self._places.get(name) if not self.learned else None
         self.from_start = not (inside and self.np_random.random() < self.cfg.explore)
         self._begun = None
         # Blokta bekletilen denemeler modelin kendi başarısı değildir, from_start sayılmazlar
         self.holding = not self.from_start and name in self._carriers and self.cfg.hold > 0
         if not self.from_start and not (self.holding and self.np_random.random() < self.cfg.hold):
-            pos, speed, charge = self._pick_inside(name)
+            pos, speed, keys = self._pick_inside(name)
         elif name in self._starts:
             starts = self._starts[name]
             pos = starts[self.np_random.integers(len(starts))]
-        room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, pos, speed, *charge)
+        room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, pos, speed)
         if self.from_start and name not in self._starts:
             entry = self._entry(room)
             if entry and abs(entry[0] - self.state.x) + abs(entry[1] - self.state.y) > TILE:
                 room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, entry)
+        if keys and not self._replay(keys):
+            # Tutmayan yol eğitimi durdurmasın, bir daha kullanılmaz
+            print(f"{name} odasının gösterilen yolu tutmadı, kullanılmayacak", flush=True)
+            del self.cfg.paths[name]
+            keys, self._begun = [], None
+            room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, pos)
         self._enter(room)
         if name not in self._starts and self.from_start:
             self._starts[name] = self._find_starts(room)
@@ -111,7 +118,7 @@ class CelesteEnv(gym.Env):
         self._novelty()  # başlangıç karosu ödül getirmez
         self.rode = False
         self.goals, self.earned = self.state.goals, 0.0
-        self.last = np.zeros(5, dtype=np.int64)
+        self.last = action_of(keys[-1] if keys else 0)
         self.frames = self.room_frames = 0
         self.dashes, self.first_dash = 0, None
         return self._obs(), {}
@@ -333,8 +340,8 @@ class CelesteEnv(gym.Env):
             bands.setdefault(int(self.field[r + 1, k] // BAND), [[], []])[0 if standing else 1].append(place)
         return bands
 
-    def _pick_inside(self, name: str) -> tuple[tuple, tuple, tuple]:
-        """Yer ve hız, yol gösterildiyse atılma hakkı ve dayanıklılık da seçer. Bazen bitirilip bazen bitirilemeyen uzaklıklar sık gelir.
+    def _pick_inside(self, name: str) -> tuple[tuple, tuple, list]:
+        """Yer ve hız seçer. Yol gösterildiyse yer odanın başıdır, yolun bir yerine kadar basılacak tuşlar da döner. Bazen bitirilip bazen bitirilemeyen uzaklıklar sık gelir.
 
         İlk başarılar çıkışın yanında gelir. Oralar öğrenildikçe çalışılan yerler odanın başına doğru kayar.
         """
@@ -342,22 +349,30 @@ class CelesteEnv(gym.Env):
         path = self.cfg.paths.get(name)
         shown = bool(path) and self.np_random.random() < PATH_SHARE
         # Gösterilen yolun parçaları eksi numara alır, böylece bantlarla aynı yerde sayılırlar
-        names = [-1 - i for i in range(-(-len(path) // PATH_PART))] if shown else sorted(bands)
+        names = [-1 - i for i in range(-(-len(path["tuslar"]) // PATH_PART))] if shown else sorted(bands)
         won, tried = np.array([results.get(b, (0.0, 0.0)) for b in names]).T
         rate = (won + 1) / (tried + 2)
         weights = rate * (1 - rate) + 0.01
         self._begun = names[self.np_random.choice(len(names), p=weights / weights.sum())]
         if shown:
-            part = path[(-1 - self._begun) * PATH_PART:][:PATH_PART]
-            x, y, vx, vy, *charge = part[self.np_random.integers(len(part))]
-            return (x, y), (vx, vy), tuple(charge)
+            first = (-1 - self._begun) * PATH_PART
+            count = self.np_random.integers(first, min(first + PATH_PART, len(path["tuslar"])))
+            return tuple(path["basla"]), (0.0, 0.0), path["tuslar"][:count]
         standing, air = bands[self._begun]
         places = standing if standing and (not air or self.np_random.random() < 0.5) else air
         speed = (0.0, 0.0)
         if places is air and self.np_random.random() < 0.5:
             # Oralara oyunda zıplayarak ya da düşerek, hızla gelinir
             speed = float(self.np_random.uniform(-90, 90)), float(self.np_random.uniform(-105, 105))
-        return places[self.np_random.integers(len(places))], speed, ()
+        return places[self.np_random.integers(len(places))], speed, []
+
+    def _replay(self, keys: list[int]) -> bool:
+        """Yolu, seçilen yere kadar aynı tuşlarla oynar. Böylece hız, atılma hakkı, bloklar birebir aynı olur."""
+        for bits, same in groupby(keys):
+            self.state = self.game.step(bits, len(list(same)) * self.cfg.frames_per_action)
+            if self.state.dead or self.state.room != self.cfg.route[self.leg]:
+                return False
+        return True
 
     def _remember(self, success: bool) -> None:
         """Denemenin sonucunu başladığı uzaklığa yazar. Model değiştikçe eski sonuçlar silinir gider."""
@@ -438,6 +453,13 @@ def window(a: np.ndarray, r0: int, c0: int, fill) -> np.ndarray:
     if r1 < r2 and c1 < c2:
         out[r1 - r0:r2 - r0, c1 - c0:c2 - c0] = a[r1:r2, c1:c2]
     return out
+
+
+def action_of(bits: int) -> np.ndarray:
+    """`buttons` işlevinin tersi."""
+    h = 1 if bits & c.LEFT else 2 if bits & c.RIGHT else 0
+    v = 1 if bits & c.UP else 2 if bits & c.DOWN else 0
+    return np.array([h, v, *(int(bool(bits & key)) for key in (c.JUMP, c.DASH, c.GRAB))], dtype=np.int64)
 
 
 def buttons(action) -> int:

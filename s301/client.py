@@ -15,7 +15,7 @@ import json
 import socket
 from dataclasses import dataclass
 
-PROTOCOL = 5
+PROTOCOL = 4
 BASE_PORT = 33010
 FPS = 60
 
@@ -95,12 +95,9 @@ class GameClient:
             raise GameError(f"Mod protokolü {hello['protocol']}, beklenen {PROTOCOL}. Modu yeniden derle.")
 
     def reset(self, area: int, mode: int, room: str, pos: tuple[float, float] | None = None,
-              speed: tuple[float, float] = (0.0, 0.0), dashes: int | None = None,
-              stamina: float | None = None) -> tuple[Room, State]:
-        """Odayı açar. Konum verilirse oyuncu orada, verilen hız, atılma hakkı ve dayanıklılıkla başlar."""
+              speed: tuple[float, float] = (0.0, 0.0)) -> tuple[Room, State]:
         x, y = (f"{pos[0]:.3f}", f"{pos[1]:.3f}") if pos else ("-", "-")
-        self._send(f"RESET {area} {mode} {room} {x} {y} {speed[0]:.1f} {speed[1]:.1f} "
-                   f"{'-' if dashes is None else dashes} {'-' if stamina is None else f'{stamina:.1f}'}")
+        self._send(f"RESET {area} {mode} {room} {x} {y} {speed[0]:.1f} {speed[1]:.1f}")
         return self._room(), self._state()
 
     def step(self, buttons: int, frames: int) -> State:

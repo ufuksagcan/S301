@@ -660,45 +660,56 @@ def test_policy_is_drawn_to_rare_dashes_but_keeps_the_old_weights(port, tmp_path
     assert abs(float(jump) - 0.5) < 0.1  # öteki tuşlarda rastgelelik sürer
 
 
-def test_shown_path_is_practised_from_the_end_backwards(port):
-    env = make(port, route=["3", "4"], start_jitter=0, explore=1.0)
-    env.reset(seed=0)
-    env.close()
-    y = env.state.y
-    path = [[env.room.x + 20 + i, y, 90.0, 0.0] for i in range(200)]
-    env = make(port, route=["3", "4"], start_jitter=0, explore=1.0, paths={"3": path})
-    env.reset(seed=0)
-    env.reset()
-    env._results["3"] = {-1 - i: (0.0, 30.0) if i < 18 else (15.0, 30.0) for i in range(20)}
-    xs = []
-    for _ in range(300):
-        env.reset()
-        if env._begun < 0:
-            xs.append(env.state.x - env.room.x)
-            assert env.state.vx > 0
-    assert 170 < len(xs) < 250  # kalanı yine haritadan seçilen yerlerden başlar
-    assert np.mean(np.array(xs) >= 200) > 0.25  # yarı yarıya bitirilen son parçalar öne çıkar
-    env.close()
-
-
-def test_search_finds_a_path_that_training_can_use(tmp_path):
-    import json
+def test_search_finds_a_path_that_training_practises_backwards(tmp_path):
+    from s301.__main__ import load_paths
+    from s301.env import action_of, buttons
     from s301.search import save, search
 
-    cfgs = [EnvConfig(port=serve(), route=["5", "6", "7"], start_jitter=0) for _ in range(2)]
-    best, path = search(cfgs, 1, 12, say=lambda _: None)
-    assert best and path
-    save(tmp_path / "yollar.json", "6", best, path)
-    save(tmp_path / "yollar.json", "5", best, path)
-    paths = json.loads((tmp_path / "yollar.json").read_text())
+    port = serve()
+    cfgs = [EnvConfig(port=port, route=["5", "6", "7"], start_jitter=0) for _ in range(2)]
+    best, start = search(cfgs, 1, 12, say=lambda _: None)
+    assert best
+    save(tmp_path / "yollar.json", "6", best, start)
+    save(tmp_path / "yollar.json", "5", best, start)
+    paths = load_paths(tmp_path / "yollar.json")
     assert set(paths) == {"5", "6"}
 
-    env = make(serve(), route=["6", "7"], start_jitter=0)
+    env = make(port, route=["6", "7"], start_jitter=0, explore=1.0, paths={"6": paths["6"]})
     env.reset(seed=0)
-    x, y, vx, vy, dashes, stamina = path[-1]
-    _, state = env.game.reset(1, 0, "6", (x, y), (vx, vy), 0, 50)
-    assert not state.dead and abs(state.x - x) < 1
-    assert state.dashes == 0 and state.stamina == 50
+    env.reset()
+    parts = -(-len(best.keys) // 10)
+    env._results["6"] = {-1 - i: (0.0, 30.0) if i < parts - 2 else (15.0, 30.0) for i in range(parts)}
+    begun, empty = [], 0
+    for _ in range(300):
+        env.reset()
+        assert not env.state.dead
+        if env._begun < 0:
+            begun.append(-1 - env._begun)
+            empty += env.state.dashes == 0
+    assert 170 < len(begun) < 250  # kalanı yine haritadan seçilen yerlerden başlar
+    assert np.mean(np.array(begun) >= parts - 2) > 0.5  # yarı yarıya bitirilen son parçalar öne çıkar
+    assert empty  # atılma hakkı bitmiş anlardan da başlar
+
+    env.cfg.paths["6"] = {"basla": start, "tuslar": [buttons([2, 0, 0, 0, 0])] * 300}  # dikene koşar
+    for _ in range(30):
+        env.reset()
+        assert not env.state.dead
+    assert not env.cfg.paths  # tutmayan yol bırakılır, eğitim sürer
+    env.cfg.paths = {"6": paths["6"]}
+
+    # Yolun ortasından başlayınca kalan tuşlar odayı bitirir
+    env.reset()
+    env.cfg.paths["6"]["tuslar"] = best.keys
+    _, env.state = env.game.reset(1, 0, "6", tuple(start))
+    half = len(best.keys) // 2
+    env._replay(best.keys[:half])
+    env._enter(env.room)
+    for bits in best.keys[half:]:
+        assert buttons(action_of(bits)) == bits
+        _, _, done, _, info = env.step(action_of(bits))
+        if done:
+            break
+    assert info["is_success"]
     env.close()
 
 

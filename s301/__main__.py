@@ -42,8 +42,8 @@ def make_env(cfg: EnvConfig, fake: bool):
     return build
 
 
-def load_paths(file: Path | None) -> dict[str, list]:
-    """Gösterilen yollar: {oda: [[x, y, vx, vy], ...]}."""
+def load_paths(file: Path | None) -> dict[str, dict]:
+    """`search` komutunun yazdığı yolları okur."""
     return json.loads(file.read_text(encoding="utf-8")) if file else {}
 
 
@@ -223,12 +223,10 @@ def find_path(args) -> None:
         for cfg in cfgs:
             cfg.start_jitter, cfg.port = 0, cfg.port if not args.fake else fake_port()
         print(f"{room} odası aranıyor", flush=True)
-        best, path = search(cfgs, leg, args.minutes * 60, args.seed, lambda text: print(text, flush=True))
-        if path:
-            save(args.out, room, best, path)
-            print(f"{room}: {best.frames / FPS:.2f} sn, {len(path)} başlangıç noktası -> {args.out}", flush=True)
-        else:
-            print(f"{room}: " + ("bulunan yol yeniden oynanınca tutmadı" if best else "yol bulunamadı"), flush=True)
+        best, start = search(cfgs, leg, args.minutes * 60, args.seed, lambda text: print(text, flush=True))
+        if best:
+            save(args.out, room, best, start)
+        print(f"{room}: " + (f"{best.frames / FPS:.2f} sn -> {args.out}" if best else "yol bulunamadı"), flush=True)
 
 
 def fake_port() -> int:
