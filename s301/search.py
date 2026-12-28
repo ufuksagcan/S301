@@ -128,7 +128,7 @@ class Worker:
             self.found.add(self._key(), Point(list(keys), frames, self.env.dist, self._place()))
 
     def path(self, keys: list[int]) -> list[list[float]] | None:
-        """Yolu bir kez daha oynar, atılma hakkı doluyken geçilen yerleri ve hızları döner."""
+        """Yolu bir kez daha oynar, geçilen yerleri hız, atılma hakkı ve dayanıklılıkla döner."""
         self.begin()
         out = []
         for bits in keys:
@@ -137,9 +137,8 @@ class Worker:
                 return out
             if result is None:
                 return None
-            # Denemeler hep dolu hakla başlar, hak bitmişken geçilen yerler olduğundan kolay olurdu
-            if s.dashes == s.maxdashes and s.st in (0, 1):
-                out.append([round(s.x, 2), round(s.y, 2), round(s.vx, 1), round(s.vy, 1)])
+            if s.st in (0, 1):  # atılmanın ya da bir mekaniğin ortasından başlanamaz
+                out.append([round(s.x, 2), round(s.y, 2), round(s.vx, 1), round(s.vy, 1), s.dashes, round(s.stamina, 1)])
         return None
 
     def _random(self) -> list[int]:

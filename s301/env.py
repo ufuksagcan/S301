@@ -46,7 +46,7 @@ class EnvConfig:
     frames_per_action: int = 4
     max_frames: int = 900  # oda başına
     start_jitter: int = 12  # başlangıcı en çok kaç piksel kaydıralım
-    paths: dict[str, list] = field(default_factory=dict)  # oda -> gösterilen yol: sırayla [x, y, vx, vy]
+    paths: dict[str, list] = field(default_factory=dict)  # oda -> gösterilen yol: sırayla [x, y, vx, vy, atılma hakkı, dayanıklılık]
     explore: float = 0.0  # öğrenilmemiş odada denemelerin bu kadarı odanın içindeki bir yerden başlar
     hold: float = 0.0  # o denemelerin bu kadarı odanın başından başlar, model bindiği blokta bekletilir
     chain: bool = False  # True: rotayı tek seferde oyna, False: her deneme tek oda
@@ -87,18 +87,18 @@ class CelesteEnv(gym.Env):
         # Ödül düzeni deneme ortasında değişmesin diye baştan seçilir. None: odalar açılıp kapanmıyor
         self.learned = None if self._leg_odds is None else self._learned[self.leg]
         name = self.cfg.route[self.leg]
-        pos, speed = None, (0.0, 0.0)
+        pos, speed, charge = None, (0.0, 0.0), ()
         inside = self._places.get(name) if not self.learned else None
         self.from_start = not (inside and self.np_random.random() < self.cfg.explore)
         self._begun = None
         # Blokta bekletilen denemeler modelin kendi başarısı değildir, from_start sayılmazlar
         self.holding = not self.from_start and name in self._carriers and self.cfg.hold > 0
         if not self.from_start and not (self.holding and self.np_random.random() < self.cfg.hold):
-            pos, speed = self._pick_inside(name)
+            pos, speed, charge = self._pick_inside(name)
         elif name in self._starts:
             starts = self._starts[name]
             pos = starts[self.np_random.integers(len(starts))]
-        room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, pos, speed)
+        room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, pos, speed, *charge)
         if self.from_start and name not in self._starts:
             entry = self._entry(room)
             if entry and abs(entry[0] - self.state.x) + abs(entry[1] - self.state.y) > TILE:
@@ -175,6 +175,12 @@ class CelesteEnv(gym.Env):
         olmalı. Tekrarladıkça azalmaz, çünkü engeli her denemede aşmak gerekir.
         """
         s, gain = self.state, 0.0
+        if self.refilled and self.leaping:
+            # Yere hiç basılmayan bölümlerde sağlam yer, atılma hakkını yenileyen kristaldir
+            if not self.leapt and not self.learned and self.dist <= self.firm - LEAP_TILES:
+                self.leapt, gain = True, self.cfg.reward.leap
+            self.leaping, self.firm = False, min(self.firm, self.dist)
+            return gain
         if not s.ground and s.st != 1:
             return gain
         here, column = self._platform(), self._cell()[1]
@@ -202,9 +208,9 @@ class CelesteEnv(gym.Env):
         standing = s.ground or s.st == 1  # 1: duvara tutunma
         carried = abs(s.lx) + abs(s.ly) > 60
         special = s.st if s.st in STATES else 0
-        if not standing and not carried and not special:
+        if not standing and not carried and not special and not self.refilled:
             return 0.0
-        cell = (*self._cell(), standing, carried, special, s.holding)
+        cell = (*self._cell(), standing, carried, special, s.holding, *(["dolum"] if self.refilled else []))
         if (self.room.name, *cell) in self._seen:
             return 0.0
         self._seen.add((self.room.name, *cell))
@@ -223,6 +229,7 @@ class CelesteEnv(gym.Env):
         before, dashes, grounded = self.dist, self.state.dashes, self.state.ground
         self.state = s = self.game.step(buttons(action), cfg.frames_per_action)
         used = max(dashes - s.dashes, 0)
+        self.refilled = s.dashes > dashes and not s.ground and s.st != 1  # havada kristalle doldu
         if used and self.first_dash is None:
             self.first_dash = self.frames
         self.dashes += used
@@ -288,7 +295,7 @@ class CelesteEnv(gym.Env):
         self.platforms = self._platforms[key]
         self.dist = float(np.max(self.field[np.isfinite(self.field)]))
         self.dist = self.begin = self._distance()
-        self.leaping = self.leapt = False
+        self.leaping = self.leapt = self.refilled = False
         self.takeoff, self.firm = self._platform(), self.dist
 
     def _cell(self) -> tuple[int, int]:
@@ -326,8 +333,8 @@ class CelesteEnv(gym.Env):
             bands.setdefault(int(self.field[r + 1, k] // BAND), [[], []])[0 if standing else 1].append(place)
         return bands
 
-    def _pick_inside(self, name: str) -> tuple[tuple, tuple]:
-        """Yer ve hız seçer. Bazen bitirilip bazen bitirilemeyen uzaklıklar sık gelir.
+    def _pick_inside(self, name: str) -> tuple[tuple, tuple, tuple]:
+        """Yer ve hız, yol gösterildiyse atılma hakkı ve dayanıklılık da seçer. Bazen bitirilip bazen bitirilemeyen uzaklıklar sık gelir.
 
         İlk başarılar çıkışın yanında gelir. Oralar öğrenildikçe çalışılan yerler odanın başına doğru kayar.
         """
@@ -342,15 +349,15 @@ class CelesteEnv(gym.Env):
         self._begun = names[self.np_random.choice(len(names), p=weights / weights.sum())]
         if shown:
             part = path[(-1 - self._begun) * PATH_PART:][:PATH_PART]
-            x, y, vx, vy = part[self.np_random.integers(len(part))]
-            return (x, y), (vx, vy)
+            x, y, vx, vy, *charge = part[self.np_random.integers(len(part))]
+            return (x, y), (vx, vy), tuple(charge)
         standing, air = bands[self._begun]
         places = standing if standing and (not air or self.np_random.random() < 0.5) else air
         speed = (0.0, 0.0)
         if places is air and self.np_random.random() < 0.5:
             # Oralara oyunda zıplayarak ya da düşerek, hızla gelinir
             speed = float(self.np_random.uniform(-90, 90)), float(self.np_random.uniform(-105, 105))
-        return places[self.np_random.integers(len(places))], speed
+        return places[self.np_random.integers(len(places))], speed, ()
 
     def _remember(self, success: bool) -> None:
         """Denemenin sonucunu başladığı uzaklığa yazar. Model değiştikçe eski sonuçlar silinir gider."""

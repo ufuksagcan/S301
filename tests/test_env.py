@@ -695,7 +695,22 @@ def test_search_finds_a_path_that_training_can_use(tmp_path):
 
     env = make(serve(), route=["6", "7"], start_jitter=0)
     env.reset(seed=0)
-    x, y, vx, vy = path[-1]
-    _, state = env.game.reset(1, 0, "6", (x, y), (vx, vy))
+    x, y, vx, vy, dashes, stamina = path[-1]
+    _, state = env.game.reset(1, 0, "6", (x, y), (vx, vy), 0, 50)
     assert not state.dead and abs(state.x - x) < 1
+    assert state.dashes == 0 and state.stamina == 50
+    env.close()
+
+
+def test_reaching_a_crystal_in_the_air_counts_as_a_leap(port):
+    env = make(port, route=["6", "7"], start_jitter=0, reward=Reward(tile=0, frame_new=0, leap=0.8))
+    env.reset(seed=0)
+    env.learned = False
+    env.state.ground, env.state.st = False, 0
+    env.leaping, env.refilled = True, True
+    env.dist = env.firm - 5
+    assert env._leap() == 0.8
+    env.leaping, env.dist = True, env.firm - 5
+    assert env._leap() == 0  # denemede bir kez
+    assert env._novelty() == 0  # yeni yer ödülü kapalı
     env.close()
