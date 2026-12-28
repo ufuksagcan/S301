@@ -49,9 +49,9 @@ python -m s301 train --route 1,2 --envs 8 --launch "...\Celeste\Celeste.exe" --o
 
 Steam açık olmalı. Her kopyaya ayrı bir kayıt klasörü (`runs/kayitlar`) verilir, yine de ilk denemeden önce `Celeste\Saves` klasörünü yedekle.
 
-### İleri noktalardan başlama
+### Odayı sondan başa öğrenme
 
-Zor yerler daha sık çalışılsın diye denemelerin yarısı, modelin aynı eğitimde kendi ulaştığı bir noktadan başlar. Oranı `--explore` belirler, `0` kapatır. Günlükteki `oda .../` satırları yalnızca odanın başından başlayan denemeleri sayar. Gerçek başarı oradan okunur.
+Henüz öğrenilmemiş odada denemelerin yarısı odanın başından değil, içindeki bir zeminden başlar. Model önce çıkışa yakın yerlerden bitirmeyi öğrenir, çalışılan yerler sonra odanın başına doğru kayar. Zeminler yalnızca odanın haritasından bulunur. Oranı `--explore` belirler, `0` kapatır. Günlükteki `oda .../` satırları yalnızca odanın başından başlayan denemeleri sayar. Gerçek başarı oradan okunur.
 
 ### Oda oda ilerleme
 
@@ -66,6 +66,10 @@ python -m s301 train --route 1,2,3 --unlock 0.7 --envs 8 --launch "...\Celeste\C
 `--launch` ile açılan oyunlardan biri çökerse eğitim hepsini yeniden açar ve kaldığı yerden sürer.
 
 Eğitim penceresini gizleme, küçült. Windows gizli pencerede çalışan eğitimi çok yavaşlatıyor.
+
+### Keşif ödülü
+
+Henüz öğrenilmemiş odalarda az gidilmiş bir yere basmak ya da tutunmak küçük bir ödül getirir, süre cezası da düşüktür. Ödül aynı yere gidildikçe azalır. Oda öğrenilince keşif ödülü kapanır, süre cezası artar. Büyüklüğünü `--novelty` belirler.
 
 ## Nasıl çalışıyor
 

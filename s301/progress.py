@@ -31,6 +31,7 @@ class Progress(BaseCallback):
         self.recent = defaultdict(lambda: deque(maxlen=WINDOW))
         self.wins: dict[str, int] = defaultdict(int)
         self.best: dict[str, int] = {}
+        self.learned: set[str] = set()
 
     def _on_step(self) -> bool:
         for info in self.locals["infos"]:
@@ -54,7 +55,7 @@ class Progress(BaseCallback):
             return
         self.logger.record("rota/acik_oda", self.legs)
         newest = self.route[self.legs - 1]
-        learned = len(self.recent[newest]) == WINDOW and self._rate(newest) >= self.unlock
+        learned = self._learned(newest)
         stuck = self.num_timesteps - self.opened >= self.patience
         if (learned or stuck) and self.legs < len(self.route) - 1:
             self.legs += 1
@@ -65,8 +66,18 @@ class Progress(BaseCallback):
 
     def _share(self) -> None:
         if self.unlock is not None:
-            weights = [1.1 - self._rate(room) for room in self.route[:self.legs]]
-            self.training_env.env_method("set_leg_weights", weights)
+            open_rooms = self.route[:self.legs]
+            weights = [1.1 - self._rate(room) for room in open_rooms]
+            self.training_env.env_method("set_legs", weights, [self._learned(room) for room in open_rooms])
+
+    def _learned(self, room: str) -> bool:
+        """Oda bir kez öğrenilince, başarısı belirgin düşmedikçe öğrenilmiş sayılır."""
+        rate = self._rate(room)
+        if len(self.recent[room]) == WINDOW and rate >= self.unlock:
+            self.learned.add(room)
+        elif rate < self.unlock - 0.2:
+            self.learned.discard(room)
+        return room in self.learned
 
     def _rate(self, room: str) -> float:
         tries = self.recent[room]

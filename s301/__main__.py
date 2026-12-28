@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from .client import BASE_PORT, FPS, GameClient, GameError
-from .env import CelesteEnv, EnvConfig
+from .env import CelesteEnv, EnvConfig, Reward
 from .navigation import TILE, distance_field
 
 
@@ -40,6 +40,7 @@ def config(args, index: int = 0) -> EnvConfig:
         route=args.route.split(","), area=args.area, mode=args.mode, port=args.port + index,
         frames_per_action=args.frames_per_action, max_frames=args.max_frames,
         chain=getattr(args, "chain", False), explore=getattr(args, "explore", 0.0),
+        reward=Reward(novelty=getattr(args, "novelty", 0.0)),
     )
 
 
@@ -160,10 +161,11 @@ def learn(args, out: Path) -> None:
     try:
         if args.resume:
             model = PPO.load(args.resume, env=envs, device=args.device)
+            model.ent_coef = args.entropy
         else:
             model = PPO(
                 "MultiInputPolicy", envs, n_steps=512, batch_size=512, n_epochs=5, learning_rate=3e-4,
-                gamma=0.995, ent_coef=0.01, seed=args.seed, device=args.device, verbose=1,
+                gamma=0.995, ent_coef=args.entropy, seed=args.seed, device=args.device, verbose=1,
                 policy_kwargs={"features_extractor_class": Extractor, "net_arch": [128, 128]},
             )
         if args.first_step is None:
@@ -230,8 +232,11 @@ def main() -> None:
     p.add_argument("--patience", type=int, default=1_500_000,
                    help="--unlock ile: bir odada bu kadar adım takılırsa sıradakini yine de aç")
     p.add_argument("--legs", type=int, default=1, help="--unlock ile başlarken açık olan oda sayısı")
+    p.add_argument("--entropy", type=float, default=0.01, help="hareketlerde rastgeleliği teşvik")
+    p.add_argument("--novelty", type=float, default=0.3,
+                   help="henüz öğrenilmemiş odada yeni yerlere girme ödülü, 0 kapatır")
     p.add_argument("--explore", type=float, default=0.5,
-                   help="modelin daha önce ulaştığı bir noktadan başlayan denemelerin oranı")
+                   help="öğrenilmemiş odada, odanın içindeki bir zeminden başlayan denemelerin oranı")
 
     p = command("rooms", rooms, "bölümün odalarını ve aralarındaki geçişleri listele")
 

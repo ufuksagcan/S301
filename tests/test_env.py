@@ -8,7 +8,7 @@ from gymnasium.utils.env_checker import check_env
 
 from s301 import client as c
 from s301.client import GameClient, GameError, Room
-from s301.env import CelesteEnv, EnvConfig, buttons
+from s301.env import CelesteEnv, EnvConfig, Reward, buttons
 from s301.fake_game import serve
 from s301.launch import _copy_settings, games
 from s301.navigation import distance_field
@@ -194,21 +194,30 @@ def test_copy_settings_keeps_keys_and_leaves_the_original(tmp_path):
     assert source.read_text(encoding="utf-8") == text
 
 
-def test_exploring_restarts_from_places_reached_before(port):
+def test_some_tries_start_inside_the_room(port):
     env = make(port, route=["2", "3"], start_jitter=0, explore=1.0)
     env.reset(seed=0)
-    assert env.from_start  # ilk denemede hatırlanan yer yok
-    begin = env.state.x
-    for _ in range(4):
-        env.step([2, 0, 0, 0, 0])
-    env.reset()
-    assert not env.from_start
+    assert env.from_start  # odanın haritası ilk denemede öğrenilir
     xs = set()
-    for _ in range(20):
+    for _ in range(40):
         env.reset()
+        assert not env.from_start and not env.state.dead
+        env.step([0, 0, 0, 0, 0])
         assert env.state.ground and not env.state.dead
         xs.add(env.state.x)
-    assert max(xs) > begin
+    assert len(xs) > 5
+    env.close()
+
+
+def test_starts_move_to_places_not_mastered_yet(port):
+    env = make(port, route=["2", "3"], explore=1.0)
+    env.reset(seed=0)
+    easy, open_, *hard = env._ground["2"]
+    easy[2:], open_[2:] = [500, 500], [5, 10]
+    for point in hard:
+        point[2:] = [0, 500]
+    picks = [env._pick_ground("2") for _ in range(100)]
+    assert picks.count(tuple(open_[:2])) > max(picks.count(tuple(p[:2])) for p in [easy, *hard])
     env.close()
 
 
@@ -217,16 +226,16 @@ def test_without_exploring_every_try_is_from_the_start(port):
     for _ in range(3):
         env.reset()
         env.step([2, 0, 0, 0, 0])
-        assert env.from_start and not env._reached["2"]
+        assert env.from_start
     env.close()
 
 
 def test_only_open_rooms_are_played(port):
     env = make(port, route=["1", "2", "3"])
     env.reset(seed=0)
-    env.set_leg_weights([1.0])
+    env.set_legs([1.0], [False])
     assert {env._pick_leg() for _ in range(30)} == {0}
-    env.set_leg_weights([0.1, 1.1])
+    env.set_legs([0.1, 1.1], [True, False])
     picks = [env._pick_leg() for _ in range(200)]
     assert set(picks) == {0, 1} and sum(picks) > 150
     env.close()
@@ -271,3 +280,17 @@ def test_training_survives_a_game_crash(tmp_path, monkeypatch, capsys):
     cli.main()
     text = capsys.readouterr().out
     assert "yeniden açılıyor (1/20)" in text and text.count("Kaydedildi") == 2
+
+
+def test_new_places_pay_less_each_time_and_nothing_once_learned(port):
+    def walk(env):
+        env.reset()
+        return sum(env.step([2, 0, 0, 0, 0])[1] for _ in range(4))
+
+    env = make(port, route=["2", "3"], start_jitter=0, reward=Reward(novelty=0.1))
+    env.reset(seed=0)
+    first, second = walk(env), walk(env)
+    env.set_legs([1.0], [True])
+    learned = walk(env)
+    assert first > second > learned  # öğrenilince keşif biter, süre daha pahalı olur
+    env.close()
