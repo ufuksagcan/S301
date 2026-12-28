@@ -15,7 +15,7 @@ public sealed class Runner {
     private const int Left = 1, Right = 2, Up = 4, Down = 8, Jump = 16, Dash = 32, Grab = 64;
     private const int Tile = 8;
     private const float Near = 160f;
-    private static readonly HashSet<string> Endings = new() { "end_city", "end_oldsite_awake", "ch7_summit" }; // girince bölüm biter
+    private static readonly HashSet<string> Endings = new() { "end_city", "end_oldsite_dream", "end_oldsite_awake", "ch7_summit" }; // girince bölüm biter ya da başka odada sürer
     private const int ResetLimitMs = 60_000; // oda bu sürede hazır olmazsa hata
     private const int ReloadLimit = 600; // hızlı açılış bu kadar karede bitmezse bölüm baştan yüklenir
     private const int ControlLimit = 600; // oda geçişi ve ara sahnede beklenecek en uzun süre
@@ -29,6 +29,8 @@ public sealed class Runner {
     private string room;
     private Vector2? start;
     private Vector2 startSpeed;
+    private bool dream;
+    private string[] passed = Array.Empty<string>();
     private bool reloading;
     private KeyboardState keys;
     private readonly Stopwatch resetTime = new();
@@ -68,8 +70,18 @@ public sealed class Runner {
     }
 
     public void AfterFrame() {
+        if (phase != Phase.Idle) SkipCutscene();
         if (phase == Phase.Resetting) AfterResetFrame();
         else if (phase == Phase.Stepping) AfterStepFrame();
+    }
+
+    /// <summary>
+    /// Oyuncunun beklediği konuşma ve sahneleri, oyunun kendi "sahneyi geç" yoluyla geçer.
+    /// Bölümü bitiren sahne geçilmez, deneme zaten bitmiştir.
+    /// </summary>
+    private static void SkipCutscene() {
+        if (Engine.Scene is Level { InCutscene: true, SkippingCutscene: false, Completed: false, Transitioning: false } level
+            && level.Tracker.GetEntity<Player>() is { Dead: false, InControl: false }) level.SkipCutscene();
     }
 
     /// <summary>Seçilen tuşları, oyuncunun ayarlarındaki klavye karşılıklarıyla basılı gösterir.</summary>
@@ -95,6 +107,8 @@ public sealed class Runner {
         string[] a = line.Split(' ');
         switch (a[0]) {
             case "RESET":
+                dream = a[8] == "1";
+                passed = a[9] == "-" ? Array.Empty<string>() : a[9].Split(',');
                 Reset(new AreaKey(Int(a[1]), (AreaMode) Int(a[2])), a[3], a[4] == "-" ? null : new Vector2(Float(a[4]), Float(a[5])),
                     new Vector2(Float(a[6]), Float(a[7])));
                 break;
@@ -137,10 +151,15 @@ public sealed class Runner {
     }
 
     /// <summary>Her deneme temiz bir oturumla başlar: toplanan çilek ve açılan kapı taşınmaz.</summary>
-    private Session NewSession(LevelData data) => new(area) {
-        Level = data.Name, FirstLevel = false, StartedFromBeginning = false,
-        RespawnPoint = data.Spawns.Count > 0 ? data.Spawns[0] : null,
-    };
+    private Session NewSession(LevelData data) {
+        Session session = new(area) {
+            Level = data.Name, FirstLevel = false, StartedFromBeginning = false,
+            RespawnPoint = data.Spawns.Count > 0 ? data.Spawns[0] : null,
+        };
+        if (dream) session.Inventory.DreamDash = true;
+        foreach (string name in passed) session.LevelFlags.Add(name);
+        return session;
+    }
 
     /// <summary>
     /// Level.Reload'un yaptığını, her çağrıda zorladığı bellek temizliği olmadan yapar.
@@ -152,6 +171,11 @@ public sealed class Runner {
             level.Completed = false;
             level.EndCutscene();
         }
+        if (level.SkippingCutscene) {
+            level.SkippingCutscene = false;
+            new DynamicData(typeof(Level), level).Set("skipCoroutine", null);
+        }
+        level.InCutscene = false;
         level.Session = session;
         SaveData.Instance.StartSession(session);
         Glitch.Value = 0f;
@@ -242,7 +266,7 @@ public sealed class Runner {
     private static bool InControl(out Level level, out Player player) {
         level = Engine.Scene as Level;
         player = level?.Tracker.GetEntity<Player>();
-        return player is { Dead: false, InControl: true } && !level.Transitioning && !level.Paused;
+        return player is { Dead: false, InControl: true } && !level.Transitioning && !level.Paused && !level.SkippingCutscene;
     }
 
     private string StateMessage(Level level, Player p, bool dead) => new Json()
@@ -262,6 +286,7 @@ public sealed class Runner {
         .Add("holding", p?.Holding != null)
         .Add("wx", level?.Wind.X ?? 0).Add("wy", level?.Wind.Y ?? 0)
         .Add("core", level?.CoreMode switch { Session.CoreModes.Hot => 1, Session.CoreModes.Cold => -1, _ => 0 })
+        .Add("dream", level?.Session.Inventory.DreamDash ?? false)
         .Add("goals", level == null ? 0 : Mechanics.GoalsLeft(level))
         .Add("dead", dead)
         .Add("completed", level == null || level.Completed)

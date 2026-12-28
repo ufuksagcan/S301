@@ -10,7 +10,7 @@ import gymnasium as gym
 import numpy as np
 
 from . import client as c
-from .navigation import TILE, distance_field, paint, solid_grid, walkable_platforms
+from .navigation import TILE, distance_field, guided_field, paint, solid_grid, walkable_platforms
 
 GRID = 21  # modelin gördüğü kare alanın kenarı, karo cinsinden
 CHANNELS = c.KINDS  # her nesne türü bir kanaldır, bkz. client.py
@@ -18,6 +18,7 @@ STATES = (3, 4, 5, 7, 9, 10, 19)  # yüzme, balonda, kırmızı balonda, fırlat
 VEC = 33 + len(STATES)
 LEAP_TILES = 2  # atılmayla varılan yer, denemede daha önce varılan sağlam yerlerden en az bu kadar yakın olmalı
 BAND = 3  # içeriden başlangıçlar çıkışa uzaklıklarına göre bu kadar karoluk bantlara ayrılır
+GUIDE_FRAMES = 8  # yolu gösterilen odada karo başına en az bu kadar kare tanınır, uzun odalar süreye takılmasın
 PATH_SHARE = 0.7  # yolu gösterilen odada, içeriden başlayan denemelerin bu kadarı o yoldan başlar
 PATH_TRIES = 3  # yol üst üste bu kadar kez tutmazsa bırakılır
 PATH_PART = 10  # yol bu kadar hareketlik parçalara bölünür, başarı her parça için ayrı tutulur
@@ -41,6 +42,7 @@ class Reward:
 
 @dataclass
 class EnvConfig:
+    # Aynı odadan ikinci geçiş "0#2" diye yazılır. "d3,d3#2": hedef oda değil, rüya bloklarını açan aynadır
     route: list[str] = field(default_factory=lambda: ["1", "2"])
     area: int = 1  # 1 = Forsaken City
     mode: int = 0  # 0 = A yüzü
@@ -48,6 +50,7 @@ class EnvConfig:
     frames_per_action: int = 4
     max_frames: int = 900  # oda başına
     start_jitter: int = 12  # başlangıcı en çok kaç piksel kaydıralım
+    guides: dict[str, list] = field(default_factory=dict)  # oda -> karakterin sırayla geçeceği noktalar, bkz. guided_field
     paths: dict[str, dict] = field(default_factory=dict)  # oda -> gösterilen yol, bkz. search.save
     explore: float = 0.0  # öğrenilmemiş odada denemelerin bu kadarı odanın içindeki bir yerden başlar
     hold: float = 0.0  # o denemelerin bu kadarı odanın başından başlar, model bindiği blokta bekletilir
@@ -100,15 +103,15 @@ class CelesteEnv(gym.Env):
         elif name in self._starts:
             starts = self._starts[name]
             pos = starts[self.np_random.integers(len(starts))]
-        room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, pos, speed)
+        room, self.state = self._open(pos, speed)
         if self.from_start and name not in self._starts:
             entry = self._entry(room)
             if entry and abs(entry[0] - self.state.x) + abs(entry[1] - self.state.y) > TILE:
-                room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, entry)
+                room, self.state = self._open(entry)
         for _ in range(PATH_TRIES if keys else 0):
             # Başka odadan gelince ilk açılışa önceki odadan bir şeyler sızıyor, yol tutmuyor. Oda ikinci
             # kez açılınca durum hep aynı
-            room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, pos, speed)
+            room, self.state = self._open(pos, speed)
             if self._replay(keys):
                 break
         else:
@@ -117,7 +120,7 @@ class CelesteEnv(gym.Env):
                 print(f"{name} odasının gösterilen yolu tutmadı, kullanılmayacak", flush=True)
                 del self.cfg.paths[name]
                 keys, self._begun = [], None
-                room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, pos)
+                room, self.state = self._open(pos)
         self._enter(room)
         if name not in self._starts and self.from_start:
             self._starts[name] = self._find_starts(room)
@@ -130,6 +133,19 @@ class CelesteEnv(gym.Env):
         self.frames = self.room_frames = 0
         self.dashes, self.first_dash = 0, None
         return self._obs(), {}
+
+    def _open(self, pos=None, speed=(0.0, 0.0)) -> tuple[c.Room, c.State]:
+        """Sıradaki odayı, oyuncu rotanın önceki odalarından geçmiş gibi açar."""
+        passed = [room_of(entry) for entry in self.cfg.route[:self.leg + 1]]
+        dream = any(a == b for a, b in zip(passed, passed[1:]))
+        return self.game.reset(self.cfg.area, self.cfg.mode, passed[-1], pos, speed, dream, passed[:-1])
+
+    def _reached(self, s: c.State) -> bool:
+        """Oyuncu sıradaki hedefe vardı mı? Hedef aynı odaysa aranan, aynayı kırıp rüya atılmasını kazanmaktır."""
+        entry, target = self.cfg.route[self.leg:self.leg + 2]
+        if target == c.FINISH:
+            return s.completed
+        return s.dream if room_of(entry) == room_of(target) else s.room == room_of(target)
 
     def set_legs(self, weights: list[float], learned: list[bool]) -> None:
         """Rotanın ilk odalarının ne sıklıkla çalışılacağı. Listede olmayan odalar kapalıdır."""
@@ -147,7 +163,7 @@ class CelesteEnv(gym.Env):
         scale = self.cfg.reward.same_death
         if not scale or self.learned:
             return 0.0
-        deaths = self._deaths.setdefault(self.room.name, deque(maxlen=20))
+        deaths = self._deaths.setdefault(self.cfg.route[self.leg], deque(maxlen=20))
         r, col = self._cell()
         near = sum(abs(r - a) <= 1 and abs(col - b) <= 1 for a, b in deaths)
         deaths.append((r, col))
@@ -229,7 +245,7 @@ class CelesteEnv(gym.Env):
         if (self.room.name, *cell) in self._seen:
             return 0.0
         self._seen.add((self.room.name, *cell))
-        visits = self._visits.setdefault(self.room.name, {})
+        visits = self._visits.setdefault(self.cfg.route[self.leg], {})
         visits[cell] = visits.get(cell, 0) + 1
         return scale / np.sqrt(visits[cell])
 
@@ -252,7 +268,7 @@ class CelesteEnv(gym.Env):
         self.leaping |= bool(used) and not grounded
         passed = s.frames
         if s.riding:
-            self._carriers.add(s.room)
+            self._carriers.add(self.cfg.route[self.leg])
             if self.holding and not self.rode:
                 passed += self._hold()
                 s = self.state
@@ -262,9 +278,8 @@ class CelesteEnv(gym.Env):
         reward = self._frame_cost() * passed + rw.dash * spent
         done, success = False, False
 
-        timeout = self.room_frames >= cfg.max_frames
-        target = self.cfg.route[self.leg + 1]
-        reached = s.completed if target == c.FINISH else s.room == target
+        timeout = self.room_frames >= self.limit
+        reached = self._reached(s)
         if s.dead or not reached and (timeout or s.completed or s.room != self.room.name):
             # Yaklaşma ödülü geri alınmazsa çukura koşup ölmek kârlı oluyor. Rotadan çıkmak ve süreyi
             # doldurmak da ölmek gibidir, yoksa model odadan kaçmayı ya da bir yerde asılı kalmayı seçiyor
@@ -301,15 +316,18 @@ class CelesteEnv(gym.Env):
         self.solid = solid_grid(room)
         self.floor = self.solid.copy()
         paint(self.floor, room.entities, c.JUMPTHRU, room.x, room.y)
-        key = (room.name, self.cfg.route[self.leg + 1])
+        key = tuple(self.cfg.route[self.leg:self.leg + 2])
+        guide = self.cfg.guides.get(key[0])
         if key not in self._fields:
-            self._fields[key] = distance_field(room, key[1])
+            target = room_of(key[1])
+            self._fields[key] = guided_field(room, target, guide) if guide else distance_field(room, target)
         self.field = self._fields[key]
         if key not in self._platforms:
             self._platforms[key] = walkable_platforms(room)
         self.platforms = self._platforms[key]
         self.dist = float(np.max(self.field[np.isfinite(self.field)]))
         self.dist = self.begin = self._distance()
+        self.limit = max(self.cfg.max_frames, int(GUIDE_FRAMES * self.dist)) if guide else self.cfg.max_frames
         self.leaping = self.leapt = self.refilled = False
         self.takeoff, self.firm = self._platform(), self.dist
 
@@ -378,7 +396,7 @@ class CelesteEnv(gym.Env):
         """Yolu, seçilen yere kadar aynı tuşlarla oynar. Böylece hız, atılma hakkı, bloklar birebir aynı olur."""
         for bits, same in groupby(keys):
             self.state = self.game.step(bits, len(list(same)) * self.cfg.frames_per_action)
-            if self.state.dead or self.state.room != self.cfg.route[self.leg]:
+            if self.state.dead or self.state.room != room_of(self.cfg.route[self.leg]):
                 return False
         return True
 
@@ -392,7 +410,12 @@ class CelesteEnv(gym.Env):
         """Oyuncunun önceki odadan gelince doğacağı nokta: o odaya en yakın doğuş yeri."""
         if self.leg == 0:
             return None
-        prev = next((n for n in room.neighbors if n["name"] == self.cfg.route[self.leg - 1]), None)
+        guide = self.cfg.guides.get(self.cfg.route[self.leg])
+        if room_of(self.cfg.route[self.leg - 1]) == room.name:
+            return tuple(guide[0]) if guide else None  # aynanın önünden sürer
+        if guide:
+            return min(room.spawns, key=lambda s: abs(s[0] - guide[0][0]) + abs(s[1] - guide[0][1]), default=None)
+        prev = next((n for n in room.neighbors if n["name"] == room_of(self.cfg.route[self.leg - 1])), None)
         if prev is None:
             return None
 
@@ -444,7 +467,7 @@ class CelesteEnv(gym.Env):
             s.stamina / 110, s.dashes, s.ground, s.facing,
             s.st == 0, s.st == 1, s.st == 2, s.st > 2,
             h == 1, h == 2, v == 1, v == 2, *self.last[2:],
-            self.dist / 50, self.room_frames / self.cfg.max_frames, 1,
+            self.dist / 50, self.room_frames / self.limit, 1,
             s.riding, s.lx / 240, s.ly / 240,  # yeni özellikler sona eklenir, eski modeller öyle taşınır
             s.dx, s.dy, s.maxdashes, s.holding, s.wx / 400, s.wy / 400, s.core, s.goals / 4,
             *(s.st == n for n in STATES),
@@ -461,6 +484,11 @@ def window(a: np.ndarray, r0: int, c0: int, fill) -> np.ndarray:
     if r1 < r2 and c1 < c2:
         out[r1 - r0:r2 - r0, c1 - c0:c2 - c0] = a[r1:r2, c1:c2]
     return out
+
+
+def room_of(entry: str) -> str:
+    """Rotadaki yazının oda adı: "0#2" -> "0"."""
+    return entry.split("#")[0]
 
 
 def action_of(bits: int) -> np.ndarray:

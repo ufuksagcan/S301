@@ -2,9 +2,13 @@
 
 Protokol satır tabanlıdır. Python komut gönderir, oyun cevap verene kadar bekler:
 
-    RESET <bölüm> <taraf> <oda> <x|-> <y|-> <vx> <vy> -> room satırı, ardından state satırı
+    RESET <bölüm> <taraf> <oda> <x|-> <y|-> <vx> <vy> <rüya> <geçilenler|->
+                                               -> room satırı, ardından state satırı
     STEP <tuşlar> <kare>                       -> state satırı
     ROOM                                       -> room satırı
+
+Rüya 1 ise oyuncu rüya bloklarının içinden atılabilir. Geçilenler, virgülle ayrılmış oda adlarıdır:
+oyun bazı olayları (Badeline'ın peşe takılması gibi) onlara bakarak başlatır.
 
 Cevaplar JSON'dur. Konumlar piksel, hızlar piksel/saniyedir.
 """
@@ -15,7 +19,7 @@ import json
 import socket
 from dataclasses import dataclass
 
-PROTOCOL = 4
+PROTOCOL = 5
 BASE_PORT = 33010
 FPS = 60
 
@@ -73,6 +77,7 @@ class State:
     wx: float  # rüzgâr
     wy: float
     core: int  # çekirdek bölümünde 1: sıcak, -1: soğuk
+    dream: bool  # rüya bloklarının içinden atılabiliyor
     goals: int  # odada kalan anahtar, kilit ve düğme
     dead: bool
     completed: bool
@@ -95,9 +100,9 @@ class GameClient:
             raise GameError(f"Mod protokolü {hello['protocol']}, beklenen {PROTOCOL}. Modu yeniden derle.")
 
     def reset(self, area: int, mode: int, room: str, pos: tuple[float, float] | None = None,
-              speed: tuple[float, float] = (0.0, 0.0)) -> tuple[Room, State]:
+              speed: tuple[float, float] = (0.0, 0.0), dream: bool = False, passed: list[str] = ()) -> tuple[Room, State]:
         x, y = (f"{pos[0]:.3f}", f"{pos[1]:.3f}") if pos else ("-", "-")
-        self._send(f"RESET {area} {mode} {room} {x} {y} {speed[0]:.1f} {speed[1]:.1f}")
+        self._send(f"RESET {area} {mode} {room} {x} {y} {speed[0]:.1f} {speed[1]:.1f} {int(dream)} {",".join(passed) or "-"}")
         return self._room(), self._state()
 
     def step(self, buttons: int, frames: int) -> State:

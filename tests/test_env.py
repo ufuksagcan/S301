@@ -11,7 +11,7 @@ from s301.client import GameClient, GameError, Room
 from s301.env import CelesteEnv, EnvConfig, Reward, buttons
 from s301.fake_game import serve
 from s301.launch import _copy_settings, games
-from s301.navigation import distance_field
+from s301.navigation import distance_field, guided_field
 
 
 @pytest.fixture(scope="module")
@@ -736,3 +736,48 @@ def test_reaching_a_crystal_in_the_air_counts_as_a_leap(port):
     assert env._leap() == 0  # denemede bir kez
     assert env._novelty() == 0  # yeni yer ödülü kapalı
     env.close()
+
+
+def test_guided_distance_follows_the_shown_way():
+    # Çıkış sağda, ama gösterilen yol önce sola, yukarı, sonra üstten sağa gidiyor
+    tiles = ["." * 20] * 12
+    tiles = ["".join("1" if r == 11 else "0" for _ in row) for r, row in enumerate(tiles)]
+    room = c.Room("a", 0, 0, 160, 96, tiles, [(84, 88)], [{"name": "b", "x": 160, "y": 0, "w": 80, "h": 96}], [])
+    points = [(84, 86), (12, 86), (12, 14), (156, 14)]
+    field = guided_field(room, "b", points)
+    way = [field[int((y - 6) // 8), int(x // 8)] for x, y in points]
+    assert way == sorted(way, reverse=True)
+    assert field[10, 5] < field[10, 10] < field[10, 13]  # yolun başında sağa gitmek ilerleme sayılmaz
+    assert field[1, 19] < 1
+    assert np.isinf(field[11]).all()
+
+
+def test_rooms_can_be_visited_twice_and_the_mirror_is_a_target(port):
+    env = make(port, route=["5", "5#2", "6"], start_jitter=0, guides={"5": [(1290, 48), (1500, 48)], "5#2": [(1500, 48), (1590, 48)]})
+    env.set_legs([1.0, 0.0], [False, False])
+    env.reset(seed=0)
+    assert not env.state.dream and env.state.x < 1300
+    done = False
+    while not done:
+        *_, done, _, info = env.step([2, 0, 0, 0, 0])
+    assert info["is_success"] and info["room"] == "5" and env.state.dream
+    env.set_legs([0.0, 1.0], [False, False])
+    env.reset()
+    assert env.state.dream and env.state.x == 1500
+    done = False
+    while not done:
+        *_, done, _, info = env.step([2, 0, 0, 0, 0])
+    assert info["is_success"] and info["room"] == "5#2" and env.state.room == "6"
+    env.close()
+
+
+def test_shown_ways_are_read_visit_by_visit(tmp_path):
+    from s301.__main__ import load_guides
+
+    file = tmp_path / "yol.json"
+    file.write_text('{"bolum": 2, "ziyaretler": [{"oda": "0", "noktalar": [[1, 2]]}, {"oda": "1", "noktalar": [[3, 4]]},'
+                    '{"oda": "0", "noktalar": [[5, 6]]}]}', encoding="utf-8")
+    assert load_guides(file, 2) == {"0": [[1, 2]], "1": [[3, 4]], "0#2": [[5, 6]]}
+    with pytest.raises(SystemExit):
+        load_guides(file, 1)
+    assert load_guides(None, 1) == {}

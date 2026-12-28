@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from . import client as c
-from .env import CelesteEnv, EnvConfig, buttons
+from .env import CelesteEnv, EnvConfig, buttons, room_of
 
 BURST = 25  # bir noktadan sonra en çok bu kadar rastgele hareket denenir
 KEEP = 0.8  # yön, zıplama ve tutunma tuşları her harekette bu olasılıkla aynı kalır
@@ -75,21 +75,21 @@ class Worker:
         self.rng = np.random.default_rng(seed)
         self.env.set_legs([float(i == leg) for i in range(len(cfg.route) - 1)], [False] * (len(cfg.route) - 1))
         self.env.reset(seed=seed)
-        self.room, self.target = cfg.route[leg], cfg.route[leg + 1]
-        self.start = self.env._starts[self.room][0]
+        self.room = room_of(cfg.route[leg])
+        self.start = self.env._starts[cfg.route[leg]][0]
         self.begin()
         self.found.add(self._key(), Point([], 0, self.env.dist, self._place()))
 
     def begin(self) -> None:
-        cfg, env = self.env.cfg, self.env
-        _, env.state = env.game.reset(cfg.area, cfg.mode, self.room, self.start)
+        env = self.env
+        _, env.state = env._open(self.start)
         env.dist = env._distance()
 
     def press(self, bits: int, times: int = 1) -> bool | None:
         """Tuşlara basar. True: odayı bitirdi, None: öldü ya da odadan çıktı, False: sürüyor."""
         env = self.env
         env.state = s = env.game.step(bits, times * env.cfg.frames_per_action)
-        if s.completed if self.target == c.FINISH else s.room == self.target:
+        if env._reached(s):
             return True
         if s.dead or s.completed or s.room != self.room:
             return None
@@ -112,7 +112,7 @@ class Worker:
             self.found.lost += 1
             return
         rng, action = self.rng, self._random()
-        keys, frames, limit = list(origin.keys), origin.frames, self.env.cfg.max_frames
+        keys, frames, limit = list(origin.keys), origin.frames, self.env.limit
         for _ in range(rng.integers(5, BURST + 1)):
             fresh = self._random()
             action = [old if rng.random() < KEEP else new for old, new in zip(action, fresh)]

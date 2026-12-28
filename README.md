@@ -53,6 +53,10 @@ Steam açık olmalı. Her kopyaya ayrı bir kayıt klasörü (`runs/kayitlar`) v
 
 Henüz öğrenilmemiş odada denemelerin yarısı odanın başından değil, içindeki bir zeminden başlar. Model önce çıkışa yakın yerlerden bitirmeyi öğrenir, çalışılan yerler sonra odanın başına doğru kayar. Zeminler yalnızca odanın haritasından bulunur. Oranı `--explore` belirler, `0` kapatır. Günlükteki `oda .../` satırları yalnızca odanın başından başlayan denemeleri sayar. Gerçek başarı oradan okunur.
 
+### İzlenecek yolu gösterme
+
+Bazı odalarda çıkışa varmak için önce çıkıştan uzaklaşmak gerekir. `--guide yol.json` her oda için karakterin sırayla geçeceği noktaları verir, çıkışa uzaklık en kısa yoldan değil bu yoldan ölçülür. Dosyada tuş ya da zamanlama yoktur, odayı geçmeyi yine arama ve model bulur. Aynı odadan ikinci geçiş rotaya `0#2` diye yazılır. Yol hem `search` hem `train` ile kullanılır.
+
 ### Oda oda ilerleme
 
 `--unlock 0.7` rotayı adım adım açar: en yeni odanın başından başlayan son 100 denemenin %70'i bitince sıradaki oda eklenir. Bir odada `--patience` adım boyunca takılırsa sıradaki yine açılır. Başarısı düşük odalar daha sık çalışılır. Rotayı yazarken `python -m s301 rooms --route 1` odaları ve aralarındaki geçişleri listeler.

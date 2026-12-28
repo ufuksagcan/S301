@@ -69,6 +69,8 @@ def exit_cells(room: Room, target: str) -> list[tuple[int, int]]:
         paint(area, [[0, *room.finish]], 0, room.x, room.y)
         return list(zip(*np.nonzero(area)))
     nb = next((n for n in room.neighbors if n["name"] == target), None)
+    if nb is None and room.finish:
+        return exit_cells(room, FINISH)  # komşu olmayan odaya bir ara sahne götürür
     if nb is None:
         names = ", ".join(n["name"] for n in room.neighbors) or "yok"
         raise ValueError(f"{room.name} odasının {target} adlı komşusu yok (komşular: {names})")
@@ -100,6 +102,50 @@ def distance_field(room: Room, target: str) -> np.ndarray:
         return _spread(room, target, walls)
     # Yolu diken kapatıyorsa oda bir mekanikle geçiliyordur, yön yine de belli olsun
     return dist if _reaches_spawn(room, dist) else _spread(room, target, walls)
+
+
+def guided_field(room: Room, target: str, points: list[tuple[float, float]]) -> np.ndarray:
+    """Her karodan çıkışa kalan yol, gösterilen yolu izleyerek.
+
+    En kısa yol her zaman oynanabilen yol değildir, bazen önce çıkıştan uzaklaşmak gerekir. `points`
+    karakterin sırayla geçtiği yerlerdir (piksel, ayak hizası). Yolun dışındaki bir karo, duvarların
+    çevresinden kendisine en yakın yol noktasına bağlanır: değeri oraya uzaklığı ile oradan kalan yoldur.
+    """
+    walls = solid_grid(room)
+    rows, cols = walls.shape
+    way = [((y - 6 - room.y) / TILE, (x - room.x) / TILE) for x, y in points]
+    try:
+        ends = [cell for cell in exit_cells(room, target) if not walls[cell]]
+    except ValueError:
+        ends = []  # hedef oda içindeki bir olay, yolun son noktasıdır
+    if ends:
+        r, k = min(ends, key=lambda cell: abs(cell[0] + 0.5 - way[-1][0]) + abs(cell[1] + 0.5 - way[-1][1]))
+        way.append((r + 0.5, k + 0.5))
+
+    left, near = 0.0, {}  # karo -> oradan çıkışa kalan yol
+    for a, b in zip(way[::-1], way[-2::-1]):
+        size = abs(b[0] - a[0]) + abs(b[1] - a[1])
+        parts = max(int(size * 2), 1)
+        for i in range(parts + 1):
+            cell = tuple(int((a[n] + (b[n] - a[n]) * i / parts) // 1) for n in (0, 1))
+            if 0 <= cell[0] < rows and 0 <= cell[1] < cols and not walls[cell]:
+                near.setdefault(cell, left + size * i / parts)
+        left += size
+    if not near:
+        raise ValueError(f"{room.name} odasında gösterilen yol duvarların içinde")
+
+    dist = np.full(walls.shape, np.inf, dtype=np.float32)
+    away = np.full(walls.shape, -1)
+    queue = deque(sorted(near, key=near.get))
+    for cell in queue:
+        dist[cell], away[cell] = near[cell], 0
+    while queue:
+        r, k = queue.popleft()
+        for cell in ((r, k + 1), (r, k - 1), (r + 1, k), (r - 1, k)):
+            if 0 <= cell[0] < rows and 0 <= cell[1] < cols and not walls[cell] and away[cell] < 0:
+                dist[cell], away[cell] = dist[r, k] + 1, away[r, k] + 1
+                queue.append(cell)
+    return dist
 
 
 def _reaches_spawn(room: Room, dist: np.ndarray) -> bool:

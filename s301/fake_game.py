@@ -276,6 +276,7 @@ class FakeGame:
 
     def _move(self) -> None:
         room = self.room
+        self.dream |= room.name == "5" and self.x > room.x + 200  # aynanın yerine
         for axis in (0, 1):
             left = (self.vx, self.vy)[axis] * DT
             while left:
@@ -326,14 +327,16 @@ class FakeGame:
             "type": "state", "room": self.room.name, "x": x, "y": y, "vx": self.vx, "vy": self.vy,
             "stamina": self.stamina, "dashes": self.dashes, "ground": self.ground, "facing": self.facing,
             "st": self.st, "riding": self.riding, "lx": 0, "ly": self.boost,
-            "dx": 0, "dy": 0, "maxdashes": 1, "holding": False, "wx": 0, "wy": 0, "core": 0, "goals": 0, "dead": self.dead,
+            "dx": 0, "dy": 0, "maxdashes": 1, "holding": False, "wx": 0, "wy": 0, "core": 0,
+            "dream": self.dream, "goals": 0, "dead": self.dead,
             "completed": self.room.name == "7" and x > self.room.x + 200, "frames": frames, "entities": near,
         }
 
     def handle(self, line: str) -> list[dict]:
         cmd, *args = line.split()
         if cmd == "RESET":
-            _, _, room, x, y, vx, vy = args
+            _, _, room, x, y, vx, vy, dream, _ = args
+            self.dream = dream == "1"
             self.reset(room, None if x == "-" else (float(x), float(y)), (float(vx), float(vy)))
             return [self.room_msg(), self.state_msg(0)]
         if cmd == "STEP":

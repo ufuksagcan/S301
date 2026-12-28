@@ -7,6 +7,7 @@ import ctypes
 import json
 import sys
 import time
+from collections import Counter
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -47,12 +48,27 @@ def load_paths(file: Path | None) -> dict[str, dict]:
     return json.loads(file.read_text(encoding="utf-8")) if file else {}
 
 
+def load_guides(file: Path | None, area: int) -> dict[str, list]:
+    """Videodan çıkarılan yolları okur. Bir odadan ikinci geçiş rotadaki gibi "0#2" adını alır."""
+    if not file:
+        return {}
+    data = json.loads(file.read_text(encoding="utf-8"))
+    if data["bolum"] != area:
+        raise SystemExit(f"{file} {data['bolum']}. bölümün yolu, istenen bölüm {area}")
+    guides, seen = {}, Counter()
+    for visit in data["ziyaretler"]:
+        room = visit["oda"]
+        seen[room] += 1
+        guides[room if seen[room] == 1 else f"{room}#{seen[room]}"] = visit["noktalar"]
+    return guides
+
+
 def config(args, index: int = 0) -> EnvConfig:
     return EnvConfig(
         route=args.route.split(","), area=args.area, mode=args.mode, port=args.port + index,
         frames_per_action=args.frames_per_action, max_frames=args.max_frames,
         chain=getattr(args, "chain", False), explore=getattr(args, "explore", 0.0),
-        hold=getattr(args, "hold", 0.0), paths=load_paths(getattr(args, "paths", None)),
+        guides=load_guides(args.guide, args.area), hold=getattr(args, "hold", 0.0), paths=load_paths(getattr(args, "paths", None)),
         reward=Reward(novelty=getattr(args, "novelty", 0.0), same_death=-getattr(args, "same_death", 0.0),
                       dash=-getattr(args, "dash_cost", 0.0), leap=getattr(args, "leap", 0.0)),
     )
@@ -254,6 +270,7 @@ def main() -> None:
         p.add_argument("--route", default="1,2", help="virgülle ayrılmış oda adları")
         p.add_argument("--area", type=int, default=1, help="bölüm numarası (1 = Forsaken City)")
         p.add_argument("--mode", type=int, default=0, help="0 = A, 1 = B, 2 = C yüzü")
+        p.add_argument("--guide", type=Path, help="odalarda izlenecek noktaların JSON dosyası, tuş içermez")
         p.add_argument("--launch", metavar="CELESTE_EXE", help="oyunu bu dosyadan aç, bitince kapat")
         p.add_argument("--port", type=int, default=BASE_PORT, help="ilk oyun kopyasının portu")
         p.add_argument("--frames-per-action", type=int, default=4)
