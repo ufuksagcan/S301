@@ -114,10 +114,11 @@ class Progress(BaseCallback):
 
     def _protect(self) -> None:
         policy, now = self.model.policy, self.num_timesteps
-        rooms = frozenset(r for r in self.route[:self.legs] if self._learned(r))
+        # Yeni öğrenilen oda bir süre bu sınırın altında kalır, eski odaların saklanmasını engellemesin
+        rooms = frozenset(r for r in self.route[:self.legs]
+                          if self._learned(r) and len(self.recent[r]) == WINDOW and self._rate(r) >= HEALTHY)
         known = self.healthy[0] if self.healthy else frozenset()
-        full = all(len(self.recent[r]) == WINDOW and self._rate(r) >= HEALTHY for r in rooms)
-        if rooms and full and rooms >= known:
+        if rooms and rooms >= known:
             self.healthy = rooms, copy.deepcopy(policy.state_dict()), copy.deepcopy(policy.optimizer.state_dict())
             if self.out:
                 self.model.save(self.out / "saglam")
@@ -138,7 +139,7 @@ class Progress(BaseCallback):
             open_rooms = self.route[:self.legs]
             learned = [self._learned(room) for room in open_rooms]
             # Öğrenilmiş odalar çoğaldıkça denemelerin çoğunu almasın. Başarısı biraz düşen oda yine sık oynanır
-            weights = [(1.1 if done else 1.25) - self._rate(room) for room, done in zip(open_rooms, learned)]
+            weights = [(1.15 if done else 1.25) - self._rate(room) for room, done in zip(open_rooms, learned)]
             self.training_env.env_method("set_legs", weights, learned)
 
     def _learned(self, room: str) -> bool:
