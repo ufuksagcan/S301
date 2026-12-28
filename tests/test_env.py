@@ -488,3 +488,15 @@ def test_leaving_the_route_costs_like_dying(port):
         _, reward, done, _, info = env.step([1, 0, 0, 0, 0])  # soldan 1. odaya geri çıkar
     assert not info["dead"] and not info["is_success"] and reward < -0.9
     env.close()
+
+
+def test_the_chapter_end_is_a_target(port):
+    env = make(port, route=["7", c.FINISH], start_jitter=0)
+    env.reset(seed=0)
+    reward, info = finish(env)
+    assert info["is_success"] and reward > 10
+    env.close()
+    env = make(port, route=["6", c.FINISH])
+    with pytest.raises(ValueError, match="bitişi yok"):
+        env.reset(seed=0)
+    env.close()

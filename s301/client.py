@@ -15,7 +15,7 @@ import json
 import socket
 from dataclasses import dataclass
 
-PROTOCOL = 3
+PROTOCOL = 4
 BASE_PORT = 33010
 FPS = 60
 
@@ -28,6 +28,9 @@ SOLID, HAZARD, JUMPTHRU, OTHER = range(4)
 AWAY, SPEED_X, SPEED_Y = range(4, 7)  # bu üçünü oyun göndermez, env.py hesaplar
 DREAM, CRYSTAL, PUSH_X, PUSH_Y, BOUNCE, CARRY, FEATHER, HOLD, GOAL, DASHED, RIDDEN, GOES_X, GOES_Y, SWIM, WALL = range(7, 22)
 KINDS = 22
+
+
+FINISH = "bitis"  # rotanın sonuna yazılırsa hedef, bölümün bitişidir
 
 
 class GameError(RuntimeError):
@@ -45,6 +48,7 @@ class Room:
     spawns: list[tuple[float, float]]
     neighbors: list[dict]
     entities: list[list[float]]
+    finish: list[float] | None = None  # girince bölümü bitiren alan: x, y, en, boy
 
 
 @dataclass

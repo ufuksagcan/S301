@@ -70,7 +70,7 @@ Hepsi aynı anda değiştiği için her birinin payı bilinmiyor.
 
 **Odadan kaçmak bedavaydı.** 10a odasında 48 denemenin 48'inde model atılıp alttaki boşluktan önceki odaya geri çıktı. Ölmek puan kaybettiriyordu, rotadan çıkmak kaybettirmiyordu. Artık geri çıkmak ve süreyi doldurmak da ölmek gibi sayılıyor. Etkisi gerçek oyunda henüz ölçülmedi.
 
-**Atılma hakkı erken harcanıyordu.** 10a'da ilk atılma ortanca 4. karede ve yerdeyken geliyordu. Yalnızca havada zamanında atılarak geçilen bir deneme odası yapıldı. Orada öğrenilmemiş odadaki her atılmaya 0,3 puan bedel koymak, 120 bin adım sonundaki başarıyı iki tekrarda %0 ve %2'den %70 ve %91'e çıkardı. Atılma tuşunu bir süre kilitlemek denendi, belirgin bir yararı görülmedi. Bedelin etkisi gerçek oyunda henüz ölçülmedi.
+**Atılma hakkı erken harcanıyordu.** 10a'da ilk atılma ortanca 4. karede ve yerdeyken geliyordu. Yalnızca havada zamanında atılarak geçilen bir deneme odası yapıldı. Orada öğrenilmemiş odadaki her atılmaya 0,3 puan bedel koymak, 120 bin adım sonundaki başarıyı iki tekrarda %0 ve %2'den %70 ve %91'e çıkardı. İki ek tekrarda %58 ve %68 oldu. 0,15 puan bedelde ise %32 ve %35'te kaldı. Atılma tuşunu bir süre kilitlemek denendi, belirgin bir yararı görülmedi. Bedelin etkisi gerçek oyunda henüz ölçülmedi.
 
 **Eğitim yavaştı.** Eğitim gizli pencerede başlatılınca Windows onu çok yavaş çalıştırıyordu. Küçültülmüş pencereye geçince hız saniyede yaklaşık 290 adımdan 890'a, sonraki düzeltmelerle 1450'ye çıktı. Gece çalışan sürümde yeniden 407'ye düştü. Büyük olasılıkla Windows'un güç tasarrufu: ayrı bir ölçümde aynı hesabı 7-8 kat yavaşlattı. Eğitim artık bu ayarı kendisi için kapatıyor, hız 1320'ye döndü.
 
@@ -82,7 +82,7 @@ Eğitim günlüğünde eski odalar %99-100'den yer yer %74-95'e indi. Aynı mode
 
 - Odalar ayrı ayrı oynanıyor. Bir odaya koşarak girmek ile başından durarak başlamak farklıdır, bu yüzden oda sürelerinin toplamı bölüm süresi sayılmaz.
 - Başlangıç noktası her denemede en çok 12 piksel kayıyor, bunun dışında koşullar hep aynı. Modelin hiç görmediği odalarda ne yapacağı ölçülmedi.
-- Bölümün bitişi (`end` odasının sonu) henüz çalışılmıyor.
+- Bölümün bitişi yazıldı ama henüz gerçek oyunda çalıştırılmadı.
 - Başka projelerle süre karşılaştırması aynı koşulda yapılmadı.
 
 ## Sırada

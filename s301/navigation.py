@@ -10,7 +10,7 @@ from collections import deque
 
 import numpy as np
 
-from .client import HAZARD, Room
+from .client import FINISH, HAZARD, Room
 
 TILE = 8
 
@@ -32,7 +32,13 @@ def paint(grid: np.ndarray, rects, kind: int, x0: float, y0: float, value=True) 
 
 
 def exit_cells(room: Room, target: str) -> list[tuple[int, int]]:
-    """Hedef odaya değen kenar karoları."""
+    """Hedef odaya değen kenar karoları. Hedef bölümün bitişiyse bitiş alanının karoları."""
+    if target == FINISH:
+        if not room.finish:
+            raise ValueError(f"{room.name} odasında bölümün bitişi yok")
+        area = np.zeros((len(room.tiles), len(room.tiles[0])), dtype=bool)
+        paint(area, [[0, *room.finish]], 0, room.x, room.y)
+        return list(zip(*np.nonzero(area)))
     nb = next((n for n in room.neighbors if n["name"] == target), None)
     if nb is None:
         names = ", ".join(n["name"] for n in room.neighbors) or "yok"

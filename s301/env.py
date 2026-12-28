@@ -200,8 +200,9 @@ class CelesteEnv(gym.Env):
         done, success = False, False
 
         timeout = self.room_frames >= cfg.max_frames
-        reached = s.room == self.cfg.route[self.leg + 1]
-        if s.dead or not reached and (timeout or s.room != self.room.name):
+        target = self.cfg.route[self.leg + 1]
+        reached = s.completed if target == c.FINISH else s.room == target
+        if s.dead or not reached and (timeout or s.completed or s.room != self.room.name):
             # Yaklaşma ödülü geri alınmazsa çukura koşup ölmek kârlı oluyor. Rotadan çıkmak ve süreyi
             # doldurmak da ölmek gibidir, yoksa model odadan kaçmayı ya da bir yerde asılı kalmayı seçiyor
             reward += rw.death - rw.tile * max(self.begin - before, 0) - self.earned + self._same_death()

@@ -61,7 +61,7 @@ Henüz öğrenilmemiş odada denemelerin yarısı odanın başından değil, iç
 python -m s301 train --route 1,2,3 --unlock 0.7 --envs 8 --launch "...\Celeste\Celeste.exe" --out runs/bolum1
 ```
 
-1. bölümün (Forsaken City, A yüzü) rotası: `1,2,3,4,3b,5,6,6a,6b,6c,7,8,8b,9,9b,10a,11,12,12a,end`. `end` odasının sonu, yani bölümün bitişi henüz çalışılmıyor.
+1. bölümün (Forsaken City, A yüzü) rotası: `1,2,3,4,3b,5,6,6a,6b,6c,7,8,8b,9,9b,10a,11,12,12a,end,bitis`. `bitis` bölümün bitişidir.
 
 `--launch` ile açılan oyunlardan biri çökerse eğitim hepsini yeniden açar ve kaldığı yerden sürer.
 

@@ -27,7 +27,7 @@ oda oda doğrulanmadı.
 
 ## Henüz olmayanlar
 
-- **Bölüm sonu:** 1. bölümün son odasını bitirme tanımlı değil.
+- **Bölüm sonu:** 1., 2. ve 7. bölümün bitişi yazıldı, gerçek oyunda denenmedi. Diğer bölümler konuşma ya da ara sahneyle bitiyor, ayrıca yazılacak.
 - **Başlangıç eşyası:** 2. bölümün rüya bloğuyla atılması ve 6. bölümün ikinci atılması bölümün ortasında kazanılıyor. Odalar tek tek çalışılırken bunların elle verilmesi gerekiyor.
 - **Dolambaçlı bölümler:** 3. ve 5. bölümde aynı odadan birkaç kez geçiliyor. Rota ve açılan kapıların hatırlanması ayrıca yazılacak.
 - **Görüş:** model çevresindeki 21x21 karoyu görüyor. Hızlı uçulan yerlerde dar kalabilir.

@@ -15,6 +15,7 @@ public sealed class Runner {
     private const int Left = 1, Right = 2, Up = 4, Down = 8, Jump = 16, Dash = 32, Grab = 64;
     private const int Tile = 8;
     private const float Near = 160f;
+    private static readonly HashSet<string> Endings = new() { "end_city", "end_oldsite_awake", "ch7_summit" }; // girince bölüm biter
     private const int ResetLimitMs = 60_000; // oda bu sürede hazır olmazsa hata
     private const int ReloadLimit = 600; // hızlı açılış bu kadar karede bitmezse bölüm baştan yüklenir
     private const int ControlLimit = 600; // oda geçişi ve ara sahnede beklenecek en uzun süre
@@ -124,7 +125,7 @@ public sealed class Runner {
         // Oyuncunun kaydına yazılmasın diye oyunun ayrı "debug" kaydı kullanılır
         if (SaveData.Instance is not { DebugMode: true }) SaveData.InitializeDebugMode(loadExisting: false);
 
-        reloading = Engine.Scene is Level { Completed: false } level && level.Session.Area == key;
+        reloading = Engine.Scene is Level level && level.Session.Area == key;
         // Oyuncu geçiş başlarken öldüyse yarım kalan geçiş, olmayan oyuncuyu arayıp oyunu çökertir
         if (Engine.Scene is Level { Transitioning: true } moving) new DynamicData(typeof(Level), moving).Set("transition", null);
         Session session = NewSession(data);
@@ -143,6 +144,11 @@ public sealed class Runner {
     /// Binlerce kısa denemede o temizlik zamanın büyük kısmını alıyor.
     /// </summary>
     private static void Reload(Level level, Session session) {
+        if (level.Completed) {
+            // Bölüm bitmişti: başlayan bitiş sahnesi yeni denemeye taşınmasın
+            level.Completed = false;
+            level.EndCutscene();
+        }
         level.Session = session;
         SaveData.Instance.StartSession(session);
         Glitch.Value = 0f;
@@ -284,8 +290,14 @@ public sealed class Runner {
             .Raw("spawns", Json.List(data.Spawns.Select(s => $"[{Json.Number(s.X)},{Json.Number(s.Y)}]")))
             .Raw("neighbors", Json.List(neighbors))
             .Raw("entities", Entities(level, null))
+            .Raw("finish", Finish(level))
             .ToString();
     }
+
+    /// <summary>Girince bölümü bitiren alan, bu odada yoksa null.</summary>
+    private static string Finish(Level level) =>
+        level.Entities.FindAll<EventTrigger>().FirstOrDefault(t => Endings.Contains(t.Event)) is { } end
+            ? $"[{Json.Number(end.Left)},{Json.Number(end.Top)},{Json.Number(end.Width)},{Json.Number(end.Height)}]" : "null";
 
     private static Json Bounds(Json json, Rectangle r) =>
         json.Add("x", r.X).Add("y", r.Y).Add("w", r.Width).Add("h", r.Height);

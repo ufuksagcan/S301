@@ -310,6 +310,7 @@ class FakeGame:
         near = [n for n in self.rooms.values() if n.x + n.w == r.x or r.x + r.w == n.x]
         return {
             "type": "room", "name": r.name, "x": r.x, "y": r.y, "w": r.w, "h": r.h, "tiles": r.tiles,
+            "finish": [r.x + 200, 0, 40, r.h] if r.name == "7" else None,
             "spawns": [r.spawn], "entities": r.spikes + ([[c.SOLID, *r.block, 0, 0, 1]] if r.block else []),
             "neighbors": [{"name": n.name, "x": n.x, "y": n.y, "w": n.w, "h": n.h} for n in near],
         }
@@ -326,7 +327,7 @@ class FakeGame:
             "stamina": self.stamina, "dashes": self.dashes, "ground": self.ground, "facing": self.facing,
             "st": self.st, "riding": self.riding, "lx": 0, "ly": self.boost,
             "dx": 0, "dy": 0, "maxdashes": 1, "holding": False, "wx": 0, "wy": 0, "core": 0, "goals": 0, "dead": self.dead,
-            "completed": False, "frames": frames, "entities": near,
+            "completed": self.room.name == "7" and x > self.room.x + 200, "frames": frames, "entities": near,
         }
 
     def handle(self, line: str) -> list[dict]:
