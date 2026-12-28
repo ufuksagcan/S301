@@ -1,6 +1,6 @@
 # Eğitim raporu
 
-Son güncelleme: 28 Aralık 2026, 05.05 (Türkiye saati). Eğitim sürüyor.
+Son güncelleme: 28 Aralık 2026, 05.35 (Türkiye saati). Eğitim sürüyor.
 
 Model Celeste'nin 1. bölümünü (Forsaken City, A yüzü) sıfırdan, deneme yanılmayla öğreniyor. İnsan kaydı ya da TAS kullanılmıyor.
 
@@ -59,6 +59,8 @@ Birlikte kurulan değişikliklerden sonra 6a yaklaşık 200 bin adımda öğreni
 5. Hareketlerdeki rastgelelik artırıldı.
 
 Hepsi aynı anda değiştiği için her birinin payı bilinmiyor.
+
+**Hareketli blokta beklemiyordu.** 8. odadan sonraki 8b odasında karakterin bloğa binip beklemesi, blok onu yukarı taşırken zıplaması gerekiyor. Model 1,5 milyon adımda baştan yalnızca 1 kez bitirdi. Model bloğun hızını görmüyordu, rastgele tuşlarla yarım saniye beklemesi de çok az rastlanan bir şeydi. Hızı gösteren sürüm bilgisayara indirildi. Bazı denemelerde modeli blokta bekleten sürüm hazır ama kurulmadı. İkisinin 8b'deki etkisi henüz ölçülmedi. Diğer bölümlerin mekanikleri için yapılanlar [MEKANIKLER.md](MEKANIKLER.md) dosyasında.
 
 **Eğitim yavaştı.** Eğitim gizli pencerede başlatılınca Windows onu çok yavaş çalıştırıyordu. Küçültülmüş pencereye geçince hız saniyede yaklaşık 290 adımdan 890'a, sonraki düzeltmelerle 1450'ye çıktı.
 

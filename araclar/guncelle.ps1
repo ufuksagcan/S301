@@ -1,20 +1,20 @@
 # Installs one tested version and continues training. Needs internet only for the first step.
 $ErrorActionPreference = 'Stop'
-$commit = 'd62040675b9772f1a0cfdd345f54abf193ed1fb8'
+$commit = '0178f58756e042277c912a928d791184ba70941f'
 $base = "https://raw.githubusercontent.com/ufuksagcan/S301/$commit"
 $root = Join-Path $HOME 'Downloads\s301-test\s301-test'
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Celeste'
 $dll = Join-Path $game 'Mods\S301Bridge\bin\S301Bridge.dll'
 $files = @{
-  's301/__main__.py'       = '05314eb8fcc9c6531a7a602d1a7ac62b502b9028c23261a1a42f331a9eddd9dd'
-  's301/client.py'         = '988776a5a2d270152eb1ca47f8860034a7a453b05874d336fc572c80e082351b'
-  's301/env.py'            = '50004d025d998be12ad1b7b7edf93b613e60389266a7e9d2309a5992e75a1f6d'
-  's301/fake_game.py'      = 'dbad72a7a3acbb4279d08ae5b263f4e539ccfce35604b788d2515fef18632d86'
+  's301/__main__.py'       = '381ea060c27ace6b71ac8a1eceea1e21c300564c08e4c6efca991297f8cdac9b'
+  's301/client.py'         = 'af80ea3ff0af5bbba253457ae3229ab596deba25c4ae0f65114fd8a1cec5f82e'
+  's301/env.py'            = '86c2355a1b67ac4094d3dd853d2b51cda87373ded507a23dfc39e1d3dc0924fc'
+  's301/fake_game.py'      = 'ac92dbe7b1d2c0aeac2f72c75e76cd4a84bd8ebe1edfa7e86d59fe36fb2c2df5'
   's301/launch.py'         = '4fba862e621a37062a480f7432ba40e9fb8a0ac047dd0966d6f51c9692b4abdd'
   's301/model.py'          = 'b5f89c79391bf9f8924a1bc81c37535eb4e98984c61f7c3df42589dbe98072e9'
-  's301/navigation.py'     = 'c9124f77d1b49086543ba01d7738d53165ae8875fa9d13e9a7c9934d6eab0110'
+  's301/navigation.py'     = 'ed6cbf6506aaeef43542b7695f38143061f90f4bfaabb0156a60fb04ac80f274'
   's301/progress.py'       = '9185069432e93f95fbe8f97860e3c88b02a62011bd1ee398bbedf5a5514af51d'
-  'mod/bin/S301Bridge.dll' = '91f0a4596ed4886d67cf1b55a9130b696c31f28e9c66260afe4f8298e258bc00'
+  'mod/bin/S301Bridge.dll' = '9aa9613d1234bde046ffaa72c8a67de802247244d48991dddf70ee4ce1ded0a7'
 }
 Set-Location $root
 $new = Join-Path $root "indirilen-$($commit.Substring(0,7))"
