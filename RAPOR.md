@@ -6,7 +6,7 @@ Model Celeste'nin 1. bölümünü (Forsaken City, A yüzü) sıfırdan, deneme y
 
 ## Özet
 
-- 20 odalık rotanın ilk 11 odası öğrenildi. Şu an 12. sıradaki oda (`8`) çalışılıyor.
+- 20 odalık rotanın ilk 12 odası öğrenildi. `8b` odasında takıldı, `9` da açıldı ve ikisi birlikte çalışılıyor.
 - Rastgelelik kapalıyken ölçülen ilk 10 odada 400 denemenin 400'ü bitti.
 - Süreler oda oda ölçüldü. Bölüm henüz baştan sona tek seferde oynanmadı.
 
@@ -43,6 +43,7 @@ Bir oda, başından başlayan son 100 denemenin %70'i bitince öğrenilmiş say�
 | 6b | 12,93 milyon |
 | 6c | 13,05 milyon |
 | 7 | 13,58 milyon |
+| 8 | 14,28 milyon |
 
 1. oda ayrı bir eğitimde, yaklaşık 250-400 bin adımda öğrenildi. Oda oda eğitim onun kaydından devam etti.
 
