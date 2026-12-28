@@ -777,8 +777,8 @@ def test_shown_ways_are_read_visit_by_visit(tmp_path):
     file = tmp_path / "yol.json"
     file.write_text('{"bolum": 2, "ziyaretler": [{"oda": "0", "noktalar": [[1, 2]]}, {"oda": "1", "noktalar": [[3, 4]]},'
                     '{"oda": "0", "noktalar": [[5, 6]]}]}', encoding="utf-8")
-    assert load_guides(file, 2) == {"0": [[1, 2]], "1": [[3, 4]], "0#2": [[5, 6]]}
-    assert set(load_guides(file, 1)) == {"2:0", "2:1", "2:0#2"}
+    assert load_guides([file], 2) == {"0": [[1, 2]], "1": [[3, 4]], "0#2": [[5, 6]]}
+    assert set(load_guides([file], 1)) == {"2:0", "2:1", "2:0#2"}
     assert load_guides(None, 1) == {}
 
 

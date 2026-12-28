@@ -54,17 +54,16 @@ def load_paths(files: list[str] | None) -> dict[str, dict]:
     return paths
 
 
-def load_guides(file: Path | None, area: int) -> dict[str, list]:
+def load_guides(files: list[Path] | None, area: int) -> dict[str, list]:
     """Videodan çıkarılan yolları okur, odaları rotadaki gibi adlandırır: ikinci geçiş "0#2", başka bölüm "2:0"."""
-    if not file:
-        return {}
-    data = json.loads(file.read_text(encoding="utf-8"))
-    prefix = "" if data["bolum"] == area else f"{data['bolum']}:"
-    guides, seen = {}, Counter()
-    for visit in data["ziyaretler"]:
-        room = visit["oda"]
-        seen[room] += 1
-        guides[prefix + (room if seen[room] == 1 else f"{room}#{seen[room]}")] = visit["noktalar"]
+    guides = {}
+    for file in files or []:
+        data = json.loads(file.read_text(encoding="utf-8"))
+        prefix, seen = "" if data["bolum"] == area else f"{data['bolum']}:", Counter()
+        for visit in data["ziyaretler"]:
+            room = visit["oda"]
+            seen[room] += 1
+            guides[prefix + (room if seen[room] == 1 else f"{room}#{seen[room]}")] = visit["noktalar"]
     return guides
 
 
@@ -276,7 +275,8 @@ def main() -> None:
         p.add_argument("--route", default="1,2", help="virgülle ayrılmış oda adları")
         p.add_argument("--area", type=int, default=1, help="bölüm numarası (1 = Forsaken City)")
         p.add_argument("--mode", type=int, default=0, help="0 = A, 1 = B, 2 = C yüzü")
-        p.add_argument("--guide", type=Path, help="odalarda izlenecek noktaların JSON dosyası, tuş içermez")
+        p.add_argument("--guide", type=Path, nargs="+", metavar="DOSYA",
+                       help="odalarda izlenecek noktaların JSON dosyaları, tuş içermez")
         p.add_argument("--launch", metavar="CELESTE_EXE", help="oyunu bu dosyadan aç, bitince kapat")
         p.add_argument("--port", type=int, default=BASE_PORT, help="ilk oyun kopyasının portu")
         p.add_argument("--frames-per-action", type=int, default=4)
