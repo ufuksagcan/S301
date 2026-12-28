@@ -53,6 +53,9 @@ class EnvConfig:
     max_frames: int = 900  # oda başına
     start_jitter: int = 12  # başlangıcı en çok kaç piksel kaydıralım
     guides: dict[str, list] = field(default_factory=dict)  # oda -> karakterin sırayla geçeceği noktalar, bkz. guided_field
+    deeds: dict[str, list[str]] = field(default_factory=dict)  # oda -> oraya gelene kadar yapılmış işler, bkz. Runner.Remember
+    # Çıkmadan önce kapı işlerinin bitmesi şart olan odalar -> bu geçişte yapılmayacak işlerin yeri
+    tasks: dict[str, list] = field(default_factory=dict)
     paths: dict[str, dict] = field(default_factory=dict)  # oda -> gösterilen yol, bkz. search.save
     explore: float = 0.0  # öğrenilmemiş odada denemelerin bu kadarı odanın içindeki bir yerden başlar
     hold: float = 0.0  # o denemelerin bu kadarı odanın başından başlar, model bindiği blokta bekletilir
@@ -184,14 +187,18 @@ class CelesteEnv(gym.Env):
         passed = [room_of(e) for e in route if e != c.FINISH and area_of(e, self.cfg.area) == area]
         dream = any(a == b for a, b in zip(passed, passed[1:]))
         self._asked = None
-        return self.game.reset(area, self.cfg.mode, passed[-1], pos, speed, dream, passed[:-1])
+        deeds = ["+" + deed for deed in self.cfg.deeds.get(route[-1], [])]
+        return self.game.reset(area, self.cfg.mode, passed[-1], pos, speed, dream, passed[:-1] + deeds)
 
     def _reached(self, s: c.State) -> bool:
         """Oyuncu sıradaki hedefe vardı mı? Hedef aynı odaysa aranan, aynayı kırıp rüya atılmasını kazanmaktır."""
         entry, target = self.cfg.route[self.leg:self.leg + 2]
         if target == c.FINISH:
             return s.completed
-        return s.dream if room_of(entry) == room_of(target) else s.room == room_of(target)
+        if room_of(entry) == room_of(target):
+            return s.dream
+        # Anahtarı almadan, konuşmadan çıkan sıradaki kapıda kalır. Oda çoktan değişti, son bilinen işlere bakılır
+        return s.room == room_of(target) and not (entry in self.cfg.tasks and self._goals_left)
 
     def set_legs(self, weights: list[float], learned: list[bool]) -> None:
         """Rotanın oynanabilen ilk odalarının ne sıklıkla çalışılacağı. Listede olmayan odalar kapalıdır."""
@@ -396,15 +403,19 @@ class CelesteEnv(gym.Env):
         if guide and now != self._asked:
             # Durum yalnızca yakındaki nesneleri gösterir, kalan işlerin hepsi odada yazar
             rest = self.game.room().entities if self.state.goals else []
-            self._goals_left = goal_spots(rest)
+            self._goals_left = tuple(g for g in goal_spots(rest) if self._needed(key[0], g))
             self._asked = now
         left = self._goals_left if guide else ()
         if (*key, left) not in self._fields:
             target = room_of(key[1])
-            done = tuple(g for g in goal_spots(self.room.entities) if g not in left)
+            done = tuple(g for g in goal_spots(self.room.entities) if g not in left and self._needed(key[0], g))
             self._fields[*key, left] = (
                 guided_field(self.room, target, guide, left, done) if guide else distance_field(self.room, target))
         self.field = self._fields[*key, left]
+
+    def _needed(self, name: str, spot: tuple[float, float]) -> bool:
+        """Bu iş bu geçişte mi yapılacak? Aynı odaya birkaç kez girilince anahtar başka geçişte alınıyor olabilir."""
+        return all(abs(spot[0] - x) + abs(spot[1] - y) > 3 * TILE for x, y in self.cfg.tasks.get(name, []))
 
     def _distance(self) -> float:
         """Çıkışa uzaklık. Oyuncu duvara değen bir karodaysa en yakın açık karoya bakar."""

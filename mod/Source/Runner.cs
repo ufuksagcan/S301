@@ -97,6 +97,7 @@ public sealed class Runner {
         Hold(Down, s.Down);
         Hold(Jump, s.Jump);
         Hold(Dash, s.Dash);
+        Hold(Dash, s.Talk); // oyunun ilk ayarında ikisi aynı tuştur
         Hold(Grab, s.Grab);
         MInput.Keyboard.PreviousState = keys;
         keys = new KeyboardState(held.ToArray());
@@ -157,8 +158,28 @@ public sealed class Runner {
             RespawnPoint = data.Spawns.Count > 0 ? data.Spawns[0] : null,
         };
         if (dream) session.Inventory.DreamDash = true;
-        foreach (string name in passed) session.LevelFlags.Add(name);
+        foreach (string name in passed) {
+            if (name[0] == '+') Remember(session, name[1..].Split(':'));
+            else session.LevelFlags.Add(name);
+        }
         return session;
+    }
+
+    /// <summary>
+    /// Önceki odalarda yapılmış bir işi oturuma yazar: "isaret:ad" konuşma ya da düğme, "elde:oda" alınıp
+    /// taşınan anahtar, "bitti:oda" kullanılmış anahtar ve açılmış kilit.
+    /// </summary>
+    private static void Remember(Session session, string[] deed) {
+        if (deed[0] == "isaret") {
+            session.SetFlag(deed[1]);
+            return;
+        }
+        LevelData data = session.MapData.Get(deed[1]) ?? throw new InvalidOperationException("oda yok: " + deed[1]);
+        foreach (EntityData e in data.Entities.Where(e => e.Name == "key" || e.Name == "lockBlock" && deed[0] == "bitti")) {
+            EntityID id = new(data.Name, e.ID);
+            session.DoNotLoad.Add(id);
+            if (deed[0] == "elde") session.Keys.Add(id);
+        }
     }
 
     /// <summary>
@@ -187,6 +208,9 @@ public sealed class Runner {
         // sonra sıfırlanır: silinmiş bir sahneyi geçmeye çalışmak oyunu çökertir
         level.Completed = level.InCutscene = level.SkippingCutscene = false;
         new DynamicData(typeof(Level), level).Set("skipCoroutine", null);
+        // Sahnenin saati binlerce denemede hiç sıfırlanmazsa ondalıkları yetmez olur: bir kare toplanınca bazen iki
+        // kare ilerler, bazen hiç. Badeline oyuncuyu bu saatle izler, düzenli tehlikeler de ona göre yanıp söner
+        level.TimeActive = level.RawTimeActive = 0f;
         level.LoadLevel(Player.IntroTypes.Respawn);
         if (level.Entities.FindFirst<WindController>() is { } wind) wind.SnapWind();
         else level.Wind = Vector2.Zero;
@@ -317,9 +341,13 @@ public sealed class Runner {
     }
 
     /// <summary>Girince bölümü bitiren alan, bu odada yoksa null.</summary>
-    private static string Finish(Level level) =>
-        level.Entities.FindAll<EventTrigger>().FirstOrDefault(t => Endings.Contains(t.Event)) is { } end
-            ? $"[{Json.Number(end.Left)},{Json.Number(end.Top)},{Json.Number(end.Width)},{Json.Number(end.Height)}]" : "null";
+    private static string Finish(Level level) {
+        Entity end = level.Entities.FindAll<EventTrigger>().FirstOrDefault(t => Endings.Contains(t.Event));
+        if (end != null) return $"[{Json.Number(end.Left)},{Json.Number(end.Top)},{Json.Number(end.Width)},{Json.Number(end.Height)}]";
+        // 3. bölüm çatının ucunda, alan olmadan biter
+        return level.Entities.FindFirst<ResortRoofEnding>() is { } roof
+            ? $"[{Json.Number(roof.Left)},{Json.Number(roof.Top - 64f)},{Json.Number(roof.Width)},64]" : "null";
+    }
 
     private static Json Bounds(Json json, Rectangle r) =>
         json.Add("x", r.X).Add("y", r.Y).Add("w", r.Width).Add("h", r.Height);

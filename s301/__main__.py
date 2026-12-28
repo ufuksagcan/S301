@@ -68,8 +68,24 @@ def load_guides(files: list[Path] | None, area: int) -> dict[str, list]:
     return guides
 
 
+def load_story(files: list[Path] | None, area: int) -> tuple[dict[str, list], dict[str, list]]:
+    """Yol dosyasındaki işleri okur. "yapilmis": odaya gelene kadar olanlar. "sonraya": odanın kapı işlerinden bu
+    geçişte yapılmayacakların yeri, ötekiler bitmeden oda bitmiş sayılmaz."""
+    deeds, tasks = {}, {}
+    for file in files or []:
+        data = json.loads(file.read_text(encoding="utf-8"))
+        for room, visit in zip(load_guides([file], area), data["ziyaretler"]):
+            if visit.get("yapilmis"):
+                deeds[room] = visit["yapilmis"]
+            if "sonraya" in visit:
+                tasks[room] = visit["sonraya"]
+    return deeds, tasks
+
+
 def config(args, index: int = 0) -> EnvConfig:
+    deeds, tasks = load_story(args.guide, args.area)
     return EnvConfig(
+        deeds=deeds, tasks=tasks,
         route=args.route.split(","), area=args.area, mode=args.mode, port=args.port + index,
         frames_per_action=args.frames_per_action, max_frames=args.max_frames,
         chain=getattr(args, "chain", False), explore=getattr(args, "explore", 0.0),

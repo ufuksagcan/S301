@@ -1034,3 +1034,39 @@ def test_a_forgotten_dash_comes_back_when_the_room_drags_on(port):
     assert raised_by(-1.0) == 0  # yaramayan, olasılığı daha da gömmez
     assert raised_by(0.0, 1.0) > 0.04  # teşvik sıfıra yakınken de çeker
     env.close()
+
+
+def test_keys_and_talks_are_carried_from_room_to_room(port, tmp_path):
+    import json
+
+    from s301.__main__ import load_story
+
+    file = tmp_path / "yol.json"
+    file.write_text(json.dumps({"bolum": 3, "ziyaretler": [
+        {"oda": "a", "noktalar": [[1, 2]], "sonraya": []},
+        {"oda": "a", "noktalar": [[3, 4]], "yapilmis": ["elde:a"], "sonraya": [[50, 60]]},
+        {"oda": "b", "noktalar": [[5, 6]]}]}), encoding="utf-8")
+    assert load_story([file], 3) == ({"a#2": ["elde:a"]}, {"a": [], "a#2": [[50, 60]]})
+    assert load_story([file], 1)[0] == {"3:a#2": ["elde:a"]}
+    assert load_story(None, 1) == ({}, {})
+
+    env = make(port, route=["1", "2", "3"], start_jitter=0)
+    opened, reset = [], env.game.reset
+    env.game.reset = lambda *a: opened.append(a[6]) or reset(*a)
+    env.cfg.deeds["2"] = ["elde:1"]
+    env.set_legs([0.0, 1.0], [False, False])
+    env.reset(seed=0)
+    assert opened[-1] == ["1", "+elde:1"]
+
+    # Alınmamış anahtarla sıradaki odaya geçmek odayı bitirmez
+    env.leg = 0
+    env.state.room = "2"
+    env._goals_left = ((50, 60),)
+    assert env._reached(env.state)
+    env.cfg.tasks["1"] = []
+    assert not env._reached(env.state)
+    env._goals_left = ()
+    assert env._reached(env.state)
+    env.cfg.tasks["1"] = [(50, 60)]
+    assert not env._needed("1", (52, 60)) and env._needed("1", (90, 60)) and env._needed("2", (52, 60))
+    env.close()

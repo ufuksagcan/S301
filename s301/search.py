@@ -101,8 +101,10 @@ class Worker:
         """Aynı tuşları baştan basar. Art arda aynı olanlar tek seferde yollanır."""
         self.begin()
         result = False
-        for bits, same in groupby(keys):
-            result = self.press(bits, len(list(same)))
+        env = self.env
+        whole = env.cfg.route[env.leg] not in env.cfg.tasks  # yapılacak iş varsa her hareketten sonra bakılır
+        for bits, same in ((bits, len(list(same))) for bits, same in groupby(keys)) if whole else ((k, 1) for k in keys):
+            result = self.press(bits, same)
             if result is not False:
                 break
         return result

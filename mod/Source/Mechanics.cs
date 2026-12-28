@@ -23,7 +23,7 @@ public static class Mechanics {
         Carry = 12, // 0,5: yeşil balon, 1: kırmızı balon, -1: Badeline'ın fırlatması
         Feather = 13, // uçuş. 0,5: önce atılmak gerekir
         Hold = 14, // 1: Theo, 0,5: denizanası
-        Goal = 15, // anahtar, düğme, kilit
+        Goal = 15, // anahtar, düğme, kilit, kapıyı açtıran konuşma
         Dashed = 16, // atılmaya tepki verir. 0,5: her atılmada, 1: çarpınca, -0,5: yalnızca başka bir şey kırabilir
         Ridden = 17, // binince harekete geçer. Eksi: altından kaybolur ya da düşer
         GoesX = 18, GoesY = 19, // harekete geçince gideceği yön ve yol, 160 piksel = 1
@@ -132,6 +132,10 @@ public static class Mechanics {
                 Add(Goal, 1f);
                 break;
             case TouchSwitch t when !t.Switch.Activated: Add(Goal, 1f); break;
+            case NPC npc when Talks(npc, level):
+                Rectangle near = npc.Talker.Bounds;
+                add(Goal, new Hitbox(near.Width, near.Height, near.X, near.Y), 1f);
+                break;
             case Key when Waiting(e): Add(Goal, 1f); break;
             case LockBlock or CoreModeToggle: Add(Goal, 0.5f); break;
             case FinalBoss or TempleBigEyeball: Add(Goal, 1f); break;
@@ -149,8 +153,16 @@ public static class Mechanics {
         LockBlock => e.Collidable,
         TouchSwitch t => !t.Switch.Activated && !t.Switch.Finished,
         DashSwitch or ClutterSwitch => !Get<bool>(e, "pressed"),
+        NPC npc => Talks(npc, level),
         _ => false,
     });
+
+    /// <summary>Konuşulmadan kapı açılmıyor mu? Konuşma, yanındayken yerde atılma tuşuna basınca başlar.</summary>
+    private static bool Talks(NPC npc, Level level) => npc.Talker is { Enabled: true } && npc switch {
+        NPC03_Oshiro_Lobby => !level.Session.GetFlag("oshiro_resort_talked_1"),
+        NPC03_Oshiro_Cluttter => !level.Session.GetFlag("oshiro_clutter_door_open") && Enumerable.Range(0, 3).Any(i => !level.Session.GetFlag("oshiro_clutter_cleared_" + i)),
+        _ => false,
+    };
 
     private static bool Waiting(Entity key) => key.Get<Follower>() is { Leader: null } && !((Key) key).IsUsed;
 
