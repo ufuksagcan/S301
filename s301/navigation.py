@@ -13,6 +13,7 @@ import numpy as np
 from .client import FINISH, HAZARD, JUMPTHRU, SOLID, Room
 
 TILE = 8
+STAGE = 12  # sırayla izlenen yol bu kadar karoluk aralıklara bölünür
 ON_WAY = 10  # gösterilen yola bu kadar karodan yakın düğme ve anahtarlar yolun parçasıdır, ötekiler çilek içindir
 
 
@@ -133,6 +134,13 @@ def with_goals(points: list[tuple[float, float]], goals) -> tuple[list[tuple[flo
 def guided_field(room: Room, target: str, points: list[tuple[float, float]],
                  left: tuple[tuple[float, float], ...] = (), done: tuple[tuple[float, float], ...] = (),
                  around: list = ()) -> np.ndarray:
+    """`guided_map` haritasının yalnızca uzaklıkları."""
+    return guided_map(room, target, points, left, done, around)[0]
+
+
+def guided_map(room: Room, target: str, points: list[tuple[float, float]],
+               left: tuple[tuple[float, float], ...] = (), done: tuple[tuple[float, float], ...] = (),
+               around: list = (), stage: int | None = None) -> tuple[np.ndarray, np.ndarray, float]:
     """Her karodan çıkışa kalan yol, gösterilen yolu izleyerek.
 
     En kısa yol her zaman oynanabilen yol değildir, bazen önce çıkıştan uzaklaşmak gerekir. `points`
@@ -145,6 +153,11 @@ def guided_field(room: Room, target: str, points: list[tuple[float, float]],
 
     `around` odanın nesneleridir. Verilirse yola bağlanırken katı olanların da çevresinden dolaşılır. Yoksa
     3. bölümdeki eşya yığınının bir yanı, yolun öteki yanındaki yerine yakın görünür.
+
+    `stage` verilirse yolun yalnızca o aralığı ile iki yanındaki aralıklar sayılır. Aynı yerden birkaç kez geçen
+    uzun bir yolda, kesişme noktası yoksa yolun en ilerisine ait görünür ve aradaki kısım hiç ilerleme sayılmaz.
+
+    Uzaklıkları, her karonun yola uzaklığını ve yolun bütün uzunluğunu döner.
     """
     walls = solid_grid(room)
     rows, cols = walls.shape
@@ -160,16 +173,23 @@ def guided_field(room: Room, target: str, points: list[tuple[float, float]],
 
     first = min((places[g] for g in left if g in places), default=len(way))  # yolun ilk kalan işi
     last = max((places[g] for g in done if places.get(g, first) < first), default=0)  # ondan önce biten son iş
+    whole = float(sum(abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(way, way[1:])))
+    if stage is not None:
+        last = 0  # hangi geçişte olunduğunu aralık söyler
     rest, near = 0.0, {}  # karo -> oradan çıkışa kalan yol
     for n in range(len(way) - 2, -1, -1):
         a, b = way[n + 1], way[n]
         size = abs(b[0] - a[0]) + abs(b[1] - a[1])
         parts = max(int(size * 2), 1)
         for i in range(parts + 1) if last <= n < first else ():
+            if stage is not None and not -1 <= (whole - rest - size * i / parts) // STAGE - stage <= 1:
+                continue
             cell = tuple(int((a[m] + (b[m] - a[m]) * i / parts) // 1) for m in (0, 1))
             if 0 <= cell[0] < rows and 0 <= cell[1] < cols and not walls[cell]:
                 near.setdefault(cell, rest + size * i / parts)
         rest += size
+    if not near and stage is not None:
+        return guided_map(room, target, points[:], left, done, around)
     if not near:
         raise ValueError(f"{room.name} odasında gösterilen yol duvarların içinde")
 
@@ -188,7 +208,7 @@ def guided_field(room: Room, target: str, points: list[tuple[float, float]],
                     dist[cell], away[cell] = dist[r, k] + 1, away[r, k] + 1
                     queue.append(cell)
         queue = deque(sorted(zip(*np.nonzero(away >= 0)), key=lambda cell: away[cell]))
-    return dist
+    return dist, away, whole
 
 
 def _reaches_spawn(room: Room, dist: np.ndarray) -> bool:

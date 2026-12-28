@@ -1,4 +1,5 @@
 import dataclasses
+import json
 import socket
 import sys
 from pathlib import Path
@@ -1130,4 +1131,73 @@ def test_a_long_way_keeps_what_was_really_walked(port):
         assert not env.step(np.zeros(5, dtype=np.int64))[4]["is_success"]
     assert remembered == [False, True]
     env.game.step = stepped
+    env.close()
+
+
+def test_a_way_that_crosses_itself_is_followed_in_order(port):
+    from s301.navigation import guided_map
+
+    # Yol sola gidip yukarıdan dönüyor ve kendi başladığı yerden aşağı iniyor: (100, 100) iki kez geçiliyor
+    tiles = ["".join("1" if r == 29 else "0" for _ in range(40)) for r in range(30)]
+    room = c.Room("a", 0, 0, 320, 240, tiles, [(100, 222)], [{"name": "b", "x": 320, "y": 0, "w": 80, "h": 240}], [])
+    way = [(300, 102), (20, 102), (20, 14), (100, 14), (100, 222), (316, 222)]
+    plain = guided_field(room, "b", way)
+    assert plain[12, 12] < plain[2, 5]  # kesişme, yolun ilerisi sanılıyor
+
+    env = make(port, route=["1", "2"], start_jitter=0)
+    env.reset(seed=0)
+    for name in ("1", "2"):
+        env.cfg.guides[name] = way
+    env.cfg.ordered = {"1"}
+    env.room, env.cfg.route = room, ["1", "b"]
+    env.state.goals, env._stage, env.dist = 0, 0, 0.0
+    walked, seen = [], []
+    for a, b in zip(way, way[1:]):
+        for i in range(0, 100, 5):
+            env.state.x, env.state.y = (a[0] + (b[0] - a[0]) * i / 100, a[1] + (b[1] - a[1]) * i / 100)
+            seen.append(env._distance())
+    drops = -np.diff(seen)
+    assert drops.min() > -1.1 and drops.max() < 4 and seen[-1] < 5  # hiç geri gitmez, hiç atlamaz
+    assert abs(seen[0] - guided_map(room, "b", way)[2]) < 2
+
+    # Önce kesişmede durup sonra düşen deneme de ilerlemiş sayılmaz
+    env._stage, (env.state.x, env.state.y) = 0, way[0]
+    env._distance()
+    for x in range(290, 95, -10):
+        env.state.x = x
+        env._distance()
+    here = env._distance()
+    for y in range(110, 222, 8):
+        env.state.y = y
+        assert env._distance() > here - 3
+    env.close()
+
+
+def test_found_paths_become_ordered_ways(tmp_path):
+    from s301.__main__ import load_guides, load_ordered
+    from s301.search import search, trace
+
+    port = serve()
+    cfgs = [EnvConfig(port=port, route=["5", "6", "7"], start_jitter=0) for _ in range(2)]
+    best, start = search(cfgs, 1, 12, say=lambda _: None)
+    path = {"basla": list(start), "tuslar": best.keys, "kare": best.frames}
+    points = trace(cfgs[0], 1, path)
+    assert points[0] == list(start) and len(points) > 5
+    assert trace(cfgs[0], 1, {**path, "tuslar": best.keys[:3]}) is None
+
+    first, second = tmp_path / "video.json", tmp_path / "sirali.json"
+    first.write_text('{"bolum": 1, "ziyaretler": [{"oda": "5", "noktalar": [[1, 2]]}, {"oda": "6", "noktalar": [[3, 4]]}]}')
+    second.write_text(json.dumps({"bolum": 1, "ziyaretler": [{"oda": "6", "gecis": "6", "noktalar": points, "sirali": True}]}))
+    guides = load_guides([first, second], 1)
+    assert guides["5"] == [[1, 2]] and guides["6"] == points and load_ordered([first, second], 1) == {"6"}
+
+    # Yolun her yerinden başlanır, ilerleme yol boyunca kalan uzunluktur
+    env = make(port, route=["6", "7"], start_jitter=0, explore=1.0, paths={"6": path}, guides=guides, ordered={"6"})
+    env.reset(seed=0)
+    begins = set()
+    for _ in range(40):
+        env.reset()
+        assert env._begun < 0 and not env.state.dead
+        begins.add(round(env.begin))
+    assert len(begins) > 5 and max(begins) <= env._whole + 2
     env.close()

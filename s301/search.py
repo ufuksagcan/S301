@@ -102,7 +102,8 @@ class Worker:
         self.begin()
         result = False
         env = self.env
-        whole = env.cfg.route[env.leg] not in env.cfg.tasks  # yapılacak iş varsa her hareketten sonra bakılır
+        # Yapılacak iş varsa ya da yolun neresinde olunduğu izleniyorsa her hareketten sonra bakılır
+        whole = env.cfg.route[env.leg] not in {*env.cfg.tasks, *env.cfg.ordered}
         for bits, same in ((bits, len(list(same))) for bits, same in groupby(keys)) if whole else ((k, 1) for k in keys):
             result = self.press(bits, same)
             if result is not False:
@@ -172,6 +173,29 @@ def search(cfgs: list[EnvConfig], leg: int, seconds: float, seed: int = 0, say=p
     for w in workers:
         w.env.close()
     return found.best, workers[0].start
+
+
+def trace(cfg: EnvConfig, leg: int, path: dict) -> list[list[int]] | None:
+    """Bulunan yolu oynatıp karakterin geçtiği noktaları döner. Yol tutmazsa None."""
+    worker = Worker(cfg, leg, Search(), 0)
+    env, points = worker.env, [list(path["basla"])]
+    try:
+        for _ in range(2):  # başka odadan sonraki ilk açılış tam temiz olmuyor
+            _, env.state = env._open(tuple(path["basla"]))
+        env.dist = env._distance()
+        for bits in path["tuslar"]:
+            result = worker.press(bits)
+            if result is None:
+                return None
+            if env.state.room == worker.room and not env.state.completed:
+                spot = [round(env.state.x), round(env.state.y)]
+                if abs(spot[0] - points[-1][0]) + abs(spot[1] - points[-1][1]) >= 4:
+                    points.append(spot)
+            if result:
+                return points
+        return None
+    finally:
+        env.close()
 
 
 def save(file: Path, room: str, best: Point, start: tuple) -> None:

@@ -11,7 +11,7 @@ import gymnasium as gym
 import numpy as np
 
 from . import client as c
-from .navigation import TILE, distance_field, guided_field, paint, solid_grid, walkable_platforms
+from .navigation import STAGE, TILE, distance_field, guided_map, paint, solid_grid, walkable_platforms
 
 GRID = 21  # modelin gördüğü kare alanın kenarı, karo cinsinden
 CHANNELS = c.KINDS  # her nesne türü bir kanaldır, bkz. client.py
@@ -26,7 +26,8 @@ SPAWN_NEAR = 10  # yolun başına bu kadar karodan uzak doğuş yeri başka bir 
 GROUND_LOOK = 12  # o zaman yolun ilk bu kadar noktasında zemin aranır
 PATH_TRIES = 3  # yol üst üste bu kadar kez tutmazsa bırakılır
 PATH_PART = 10  # yol bu kadar hareketlik parçalara bölünür, başarı her parça için ayrı tutulur
-PIECE = 40  # yolu gösterilen odada bu kadar karo ilerleyen deneme, çıkışa varmasa da ilerlemesini korur
+PIECE = 20  # yolu gösterilen odada bu kadar karo ilerleyen deneme, çıkışa varmasa da yolun o parçasını geçmiştir
+LOST = 40  # o odada ölünce yalnızca son bu kadar karonun ödülü geri alınır
 PIECE_FRAMES = 60  # ilerledikten sonra bu kadar kare daha yaşamalı, yoksa çukura düşmek de ilerleme olurdu
 STRIDE = 6  # bir harekette bundan çok karo yaklaşmak yürümek değil, yolun ilerisine düşmektir
 HOLD_STEPS = 11  # en uzun bekletme, hareket sayısı. 0,73 sn: blok 0,1 sn bekleyip 0,5 sn hızlanıyor
@@ -59,6 +60,7 @@ class EnvConfig:
     max_frames: int = 900  # oda başına
     start_jitter: int = 12  # başlangıcı en çok kaç piksel kaydıralım
     guides: dict[str, list] = field(default_factory=dict)  # oda -> karakterin sırayla geçeceği noktalar, bkz. guided_field
+    ordered: set[str] = field(default_factory=set)  # yolu sırayla izlenecek odalar, bkz. guided_map
     deeds: dict[str, list[str]] = field(default_factory=dict)  # oda -> oraya gelene kadar yapılmış işler, bkz. Runner.Remember
     # Çıkmadan önce kapı işlerinin bitmesi şart olan odalar -> bu geçişte yapılmayacak işlerin yeri
     tasks: dict[str, list] = field(default_factory=dict)
@@ -87,7 +89,8 @@ class CelesteEnv(gym.Env):
             grid=gym.spaces.Box(-1, 1, (CHANNELS, GRID, GRID), np.float32),
             vec=gym.spaces.Box(-5, 5, (VEC,), np.float32),
         )
-        self._fields: dict[tuple, np.ndarray] = {}
+        self._fields: dict[tuple, tuple[np.ndarray, np.ndarray | None, float]] = {}  # bkz. guided_map
+        self._stage = 0  # `ordered` odada yolun kaçıncı aralığında olunduğu
         self._asked: tuple | None = None  # kalan düğmelerin en son sorulduğu oda ve sayı
         self._goals_left: tuple = ()
         self._platforms: dict[tuple, np.ndarray] = {}
@@ -137,6 +140,8 @@ class CelesteEnv(gym.Env):
             # Başka odadan gelince ilk açılışa önceki odadan bir şeyler sızıyor, yol tutmuyor. Oda ikinci
             # kez açılınca durum hep aynı
             room, self.state = self._open(pos, speed)
+            if name in self.cfg.ordered:
+                self._enter(room)  # yolun neresinde olunduğu baştan izlenir
             if self._replay(keys):
                 break
         else:
@@ -171,7 +176,7 @@ class CelesteEnv(gym.Env):
         yolun 200 karosunu geçip ölen deneme, hiç ilerlememiş gibi görünür. Yürümeden atlanan yer hep geri alınır.
         """
         gone = max(self.begin - dist, 0)
-        return min(gone, PIECE + self.skipped) if self.cfg.route[self.leg] in self.cfg.guides else gone
+        return min(gone, LOST + self.skipped) if self.cfg.route[self.leg] in self.cfg.guides else gone
 
     def _track(self, closer: float) -> None:
         """Denemenin yolun bir parçasını geçip geçmediğine bakar."""
@@ -195,7 +200,7 @@ class CelesteEnv(gym.Env):
 
     def _go_on(self) -> dict:
         """Yeni denemeyi oyunu sıfırlamadan, biten odanın bıraktığı yerden başlatır."""
-        self.leg += 1
+        self.leg, self._stage = self.leg + 1, 0
         self.learned = self._learned[self.legs.index(self.leg)]
         self.from_start, self.holding, self._begun = True, False, None
         self.won, self.flowed = False, True
@@ -209,7 +214,7 @@ class CelesteEnv(gym.Env):
         area = area_of(route[-1], self.cfg.area)
         passed = [room_of(e) for e in route if e != c.FINISH and area_of(e, self.cfg.area) == area]
         dream = any(a == b for a, b in zip(passed, passed[1:]))
-        self._asked = None
+        self._asked, self._stage = None, 0
         deeds = ["+" + deed for deed in self.cfg.deeds.get(route[-1], [])]
         return self.game.reset(area, self.cfg.mode, passed[-1], pos, speed, dream, passed[:-1] + deeds)
 
@@ -374,7 +379,7 @@ class CelesteEnv(gym.Env):
         elif reached:
             reward += rw.finish + rw.tile * before
             if cfg.chain and self.leg + 2 < len(cfg.route) and cfg.route[self.leg + 1] != c.FINISH:
-                self.leg += 1
+                self.leg, self._stage = self.leg + 1, 0
                 self.room_frames = 0
                 self.goals, self.earned = s.goals, 0.0
                 self._enter(self.game.room())
@@ -436,13 +441,15 @@ class CelesteEnv(gym.Env):
             self._goals_left = tuple(g for g in goal_spots(rest) if self._needed(key[0], g))
             self._asked = now
         left = self._goals_left if guide else ()
-        if (*key, left) not in self._fields:
+        stage = self._stage if key[0] in self.cfg.ordered else None
+        if (*key, left, stage) not in self._fields:
             target = room_of(key[1])
             done = tuple(g for g in goal_spots(self.room.entities) if self._needed(key[0], g)
                          and all(abs(g[0] - x) + abs(g[1] - y) > 3 * TILE for x, y in left))  # konuşulacak kişi gezinir
-            self._fields[*key, left] = (
-                guided_field(self.room, target, guide, left, done, self._around) if guide else distance_field(self.room, target))
-        self.field = self._fields[*key, left]
+            self._fields[*key, left, stage] = (
+                guided_map(self.room, target, guide, left, done, self._around, stage) if guide
+                else (distance_field(self.room, target), None, 0.0))
+        self.field, self._away, self._whole = self._fields[*key, left, stage]
 
     def _needed(self, name: str, spot: tuple[float, float]) -> bool:
         """Bu iş bu geçişte mi yapılacak? Aynı odaya birkaç kez girilince anahtar başka geçişte alınıyor olabilir."""
@@ -454,11 +461,18 @@ class CelesteEnv(gym.Env):
         r, col = self._cell()
         h, w = self.field.shape
         r, col = min(max(r, 0), h - 1), min(max(col, 0), w - 1)
-        near = self.field[max(r - 1, 0):r + 2, max(col - 1, 0):col + 2]
+        if not np.isfinite(self.field[r, col]):
+            r, col = min(((a, b) for a in range(max(r - 1, 0), min(r + 2, h)) for b in range(max(col - 1, 0), min(col + 2, w))),
+                         key=lambda cell: self.field[cell])
         d = self.field[r, col]
         if not np.isfinite(d):
-            d = near.min()
-        return float(d) if np.isfinite(d) else self.dist
+            return self.dist
+        if self.cfg.route[self.leg] in self.cfg.ordered:
+            stage = int((self._whole - d + self._away[r, col]) // STAGE)
+            if stage != self._stage:  # aralıklar üst üste biner, uzaklık burada değişmez
+                self._stage = stage
+                self._aim()
+        return float(d)
 
     def _inside(self) -> dict[int, list[list]]:
         """Odada çıkışa yolu olan boş yerler, çıkışa uzaklık bandına göre: [zeminler, havadaki yerler].
@@ -487,7 +501,8 @@ class CelesteEnv(gym.Env):
         """
         bands, results = self._places[name], self._results.setdefault(name, {})
         path = self.cfg.paths.get(name)
-        shown = bool(path) and self.np_random.random() < PATH_SHARE
+        # Yolu sırayla izlenen odada, haritadan seçilen bir yerin yolun kaçıncı geçişine ait olduğu bilinmez
+        shown = bool(path) and (name in self.cfg.ordered or self.np_random.random() < PATH_SHARE)
         # Gösterilen yolun parçaları eksi numara alır, böylece bantlarla aynı yerde sayılırlar
         names = [-1 - i for i in range(-(-len(path["tuslar"]) // PATH_PART))] if shown else sorted(bands)
         won, tried = np.array([results.get(b, (0.0, 0.0)) for b in names]).T
@@ -510,10 +525,13 @@ class CelesteEnv(gym.Env):
 
     def _replay(self, keys: list[int]) -> bool:
         """Yolu, seçilen yere kadar aynı tuşlarla oynar. Böylece hız, atılma hakkı, bloklar birebir aynı olur."""
-        for bits, same in groupby(keys):
-            self.state = self.game.step(bits, len(list(same)) * self.cfg.frames_per_action)
+        ordered = self.cfg.route[self.leg] in self.cfg.ordered
+        for bits, times in ((k, 1) for k in keys) if ordered else ((k, len(list(same))) for k, same in groupby(keys)):
+            self.state = self.game.step(bits, times * self.cfg.frames_per_action)
             if self.state.dead or self.state.room != room_of(self.cfg.route[self.leg]):
                 return False
+            if ordered:
+                self.dist = self._distance()
         return True
 
     def _remember(self, success: bool) -> None:

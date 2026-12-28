@@ -64,8 +64,19 @@ def load_guides(files: list[Path] | None, area: int) -> dict[str, list]:
         for visit in data["ziyaretler"]:
             room = visit["oda"]
             seen[room] += 1
-            guides[prefix + (room if seen[room] == 1 else f"{room}#{seen[room]}")] = visit["noktalar"]
+            # "gecis": `trace` dosyasında rotanın yalnızca bazı geçişleri vardır, adı sayarak bulunmaz
+            name = visit.get("gecis") or (room if seen[room] == 1 else f"{room}#{seen[room]}")
+            guides[prefix + name] = visit["noktalar"]
     return guides
+
+
+def load_ordered(files: list[Path] | None, area: int) -> set[str]:
+    """Yolu sırayla izlenecek geçişler. Aynı geçiş iki dosyada varsa sonraki dosyanınki sayılır."""
+    ordered = {}
+    for file in files or []:
+        visits = json.loads(file.read_text(encoding="utf-8"))["ziyaretler"]
+        ordered |= {room: visit.get("sirali", False) for room, visit in zip(load_guides([file], area), visits)}
+    return {room for room, yes in ordered.items() if yes}
 
 
 def load_story(files: list[Path] | None, area: int) -> tuple[dict[str, list], dict[str, list], dict[str, tuple]]:
@@ -87,7 +98,7 @@ def load_story(files: list[Path] | None, area: int) -> tuple[dict[str, list], di
 def config(args, index: int = 0) -> EnvConfig:
     deeds, tasks, entries = load_story(args.guide, args.area)
     return EnvConfig(
-        deeds=deeds, tasks=tasks, entries=entries,
+        deeds=deeds, tasks=tasks, entries=entries, ordered=load_ordered(args.guide, args.area),
         route=args.route.split(","), area=args.area, mode=args.mode, port=args.port + index,
         frames_per_action=args.frames_per_action, max_frames=args.max_frames,
         chain=getattr(args, "chain", False), explore=getattr(args, "explore", 0.0),
@@ -285,6 +296,26 @@ def find_path(args) -> None:
         print(f"{room}: " + (f"{best.frames / FPS:.2f} sn -> {args.out}" if best else "yol bulunamadı"), flush=True)
 
 
+def trace_paths(args) -> None:
+    """Bulunan yolların geçtiği noktaları yazar. Eğitim o odalarda ilerlemeyi bu noktaların sırasıyla ölçer."""
+    from .search import trace
+
+    route, visits = args.route.split(","), []
+    paths = {room.split(":")[-1]: path for room, path in load_paths(args.paths).items()}
+    for leg in playable(route):
+        name = route[leg].split(":")[-1]
+        if name not in paths or args.rooms and name not in args.rooms.split(","):
+            continue
+        cfg = config(args)
+        cfg.start_jitter, cfg.port, cfg.ordered = 0, cfg.port if not args.fake else fake_port(), set()
+        points = trace(cfg, leg, paths[name])
+        print(f"{name}: " + (f"{len(points)} nokta" if points else "yol tutmadı"), flush=True)
+        if points:
+            visits.append({"oda": name.split("#")[0], "gecis": name, "noktalar": points, "sirali": True})
+    data = {"bolum": args.area, "kaynak": "arama programının bulduğu yollar", "birim": "piksel", "ziyaretler": visits}
+    args.out.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
 def fake_port() -> int:
     from .fake_game import serve
     return serve()
@@ -432,6 +463,11 @@ def main() -> None:
     p.add_argument("--envs", type=int, default=1, help="aynı anda arayan oyun kopyası")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, default=Path("runs/yollar.json"))
+
+    p = command("trace", trace_paths, "bulunan yolların geçtiği noktaları --guide için yaz")
+    p.add_argument("--rooms", help="virgülle ayrılmış oda adları, verilmezse yolu bulunanların hepsi")
+    p.add_argument("--paths", nargs="+", required=True, metavar="DOSYA", help="`search` komutunun yazdığı dosyalar")
+    p.add_argument("--out", type=Path, default=Path("runs/sirali.json"))
 
     p = command("watch", watch, "modelin oynayışını izle")
     p.add_argument("model", help="model dosyası ya da klasörü, klasörse hep en yeni kayıt oynar")
