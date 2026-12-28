@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from functools import partial
 from itertools import groupby
 
 import gymnasium as gym
@@ -21,6 +22,8 @@ BAND = 3  # içeriden başlangıçlar çıkışa uzaklıklarına göre bu kadar 
 AREA_STAY = 30  # bölüm değişince oyun bölümü baştan yükler, bu kadar deneme aynı bölümde kalınır
 GUIDE_FRAMES = 8  # yolu gösterilen odada karo başına en az bu kadar kare tanınır, uzun odalar süreye takılmasın
 PATH_SHARE = 0.7  # yolu gösterilen odada, içeriden başlayan denemelerin bu kadarı o yoldan başlar
+SPAWN_NEAR = 10  # yolun başına bu kadar karodan uzak doğuş yeri başka bir kapınındır
+GROUND_LOOK = 12  # o zaman yolun ilk bu kadar noktasında zemin aranır
 PATH_TRIES = 3  # yol üst üste bu kadar kez tutmazsa bırakılır
 PATH_PART = 10  # yol bu kadar hareketlik parçalara bölünür, başarı her parça için ayrı tutulur
 HOLD_STEPS = 11  # en uzun bekletme, hareket sayısı. 0,73 sn: blok 0,1 sn bekleyip 0,5 sn hızlanıyor
@@ -56,6 +59,7 @@ class EnvConfig:
     deeds: dict[str, list[str]] = field(default_factory=dict)  # oda -> oraya gelene kadar yapılmış işler, bkz. Runner.Remember
     # Çıkmadan önce kapı işlerinin bitmesi şart olan odalar -> bu geçişte yapılmayacak işlerin yeri
     tasks: dict[str, list] = field(default_factory=dict)
+    entries: dict[str, tuple] = field(default_factory=dict)  # oda -> elle verilen başlangıç, doğuş yeri uygun değilse
     paths: dict[str, dict] = field(default_factory=dict)  # oda -> gösterilen yol, bkz. search.save
     explore: float = 0.0  # öğrenilmemiş odada denemelerin bu kadarı odanın içindeki bir yerden başlar
     hold: float = 0.0  # o denemelerin bu kadarı odanın başından başlar, model bindiği blokta bekletilir
@@ -493,13 +497,23 @@ class CelesteEnv(gym.Env):
 
     def _entry(self, room: c.Room) -> tuple[float, float] | None:
         """Oyuncunun önceki odadan gelince doğacağı nokta: o odaya en yakın doğuş yeri."""
+        if self.cfg.route[self.leg] in self.cfg.entries:
+            return self.cfg.entries[self.cfg.route[self.leg]]
         if self.leg == 0 or self.cfg.route[self.leg - 1] == c.FINISH:
             return None
         guide = self.cfg.guides.get(self.cfg.route[self.leg])
         if room_of(self.cfg.route[self.leg - 1]) == room.name:
             return tuple(guide[0]) if guide else None  # aynanın önünden sürer
         if guide:
-            return min(room.spawns, key=lambda s: abs(s[0] - guide[0][0]) + abs(s[1] - guide[0][1]), default=None)
+            def away(spot):
+                return abs(spot[0] - guide[0][0]) + abs(spot[1] - guide[0][1])
+
+            spawn = min(room.spawns, key=away, default=None)
+            if spawn and away(spawn) <= SPAWN_NEAR * TILE:
+                return spawn
+            # Bu kapının yanında doğuş yeri yok. Yolun başındaki ilk zemin daha doğru bir başlangıçtır
+            floors = [spot for spot in map(partial(self._ground, room), guide[:GROUND_LOOK]) if spot]
+            return min([*floors[:1], *([spawn] if spawn else [])], key=away, default=None)
         prev = next((n for n in room.neighbors if n["name"] == room_of(self.cfg.route[self.leg - 1])), None)
         if prev is None:
             return None
@@ -510,6 +524,24 @@ class CelesteEnv(gym.Env):
             return dx + dy
 
         return min(room.spawns, key=away, default=None)
+
+    def _ground(self, room: c.Room, point) -> tuple[float, float] | None:
+        """Noktanın en çok üç karo altındaki zeminin üstü. Zemin, boşluk ya da çıkış varsa None."""
+        solid, danger = solid_grid(room), np.zeros((len(room.tiles), len(room.tiles[0])), dtype=bool)
+        paint(danger, room.entities, c.HAZARD, room.x, room.y)
+        floor = solid.copy()
+        paint(floor, room.entities, c.JUMPTHRU, room.x, room.y)
+        r, k = int((point[1] - 6 - room.y) // TILE), int((point[0] - room.x) // TILE)
+        h, w = solid.shape
+        if not (1 <= r < h and 1 <= k < w - 1) or solid[r, k]:
+            return None
+        for row in range(r + 1, min(r + 4, h)):
+            if danger[row - 1, k] or danger[row - 2, k]:
+                return None
+            if floor[row, k]:
+                free = not solid[row - 2:row, k - 1:k + 2].any()
+                return (float(room.x + k * TILE + 4), float(room.y + row * TILE)) if free else None
+        return None
 
     def _find_starts(self, room: c.Room) -> list[tuple[float, float]]:
         """Oyunun seçtiği noktanın çevresinde, zemini olan boş başlangıçlar."""

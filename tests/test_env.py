@@ -1045,10 +1045,10 @@ def test_keys_and_talks_are_carried_from_room_to_room(port, tmp_path):
     file.write_text(json.dumps({"bolum": 3, "ziyaretler": [
         {"oda": "a", "noktalar": [[1, 2]], "sonraya": []},
         {"oda": "a", "noktalar": [[3, 4]], "yapilmis": ["elde:a"], "sonraya": [[50, 60]]},
-        {"oda": "b", "noktalar": [[5, 6]]}]}), encoding="utf-8")
-    assert load_story([file], 3) == ({"a#2": ["elde:a"]}, {"a": [], "a#2": [[50, 60]]})
+        {"oda": "b", "noktalar": [[5, 6]], "basla": [7, 8]}]}), encoding="utf-8")
+    assert load_story([file], 3) == ({"a#2": ["elde:a"]}, {"a": [], "a#2": [[50, 60]]}, {"b": (7, 8)})
     assert load_story([file], 1)[0] == {"3:a#2": ["elde:a"]}
-    assert load_story(None, 1) == ({}, {})
+    assert load_story(None, 1) == ({}, {}, {})
 
     env = make(port, route=["1", "2", "3"], start_jitter=0)
     opened, reset = [], env.game.reset
@@ -1069,4 +1069,18 @@ def test_keys_and_talks_are_carried_from_room_to_room(port, tmp_path):
     assert env._reached(env.state)
     env.cfg.tasks["1"] = [(50, 60)]
     assert not env._needed("1", (52, 60)) and env._needed("1", (90, 60)) and env._needed("2", (52, 60))
+    env.close()
+
+
+def test_a_door_without_a_spawn_starts_on_the_ground_of_the_shown_way(port):
+    env = make(port, route=["x", "a", "b"], start_jitter=0)
+    env.leg = 1
+    tiles = ["".join("1" if r == 11 or (r == 5 and k > 20) else "0" for k in range(30)) for r in range(12)]
+    here = c.Room("a", 0, 0, 240, 96, tiles, [(20, 88)], [], [])
+    env.cfg.guides["a"] = [(150, 20), (170, 34), (190, 36), (40, 86)]
+    assert env._entry(here) == (172, 40)  # sağ üstteki kapıdan girilir, sol alttaki doğuş yeri uzak
+    env.cfg.guides["a"] = [(40, 70), (190, 36)]
+    assert env._entry(here) == (20, 88)
+    env.cfg.entries["a"] = (100, 88)
+    assert env._entry(here) == (100, 88)
     env.close()
