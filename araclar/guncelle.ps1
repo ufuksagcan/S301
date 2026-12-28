@@ -1,25 +1,25 @@
 # Installs one tested version and continues training. Needs internet only for the first step.
 # -Checkpoint: continue from this file (in a folder of an earlier run) instead of the newest one.
-# -Rooms: number of open rooms.
-param([string]$Checkpoint = '', [int]$Rooms = 0)
+# -Rooms: number of open rooms. -Copies: number of games.
+param([string]$Checkpoint = '', [int]$Rooms = 0, [int]$Copies = 10)
 $ErrorActionPreference = 'Stop'
 if ($Checkpoint) { $Checkpoint = (Resolve-Path $Checkpoint).Path }
-$commit = 'b879bb0c65bdb36b53af944a5eac63dad20bb3e5'
+$commit = '399a06fd539242799dd5223cb224b0ea6fac3d1d'
 $base = "https://raw.githubusercontent.com/ufuksagcan/S301/$commit"
 $root = Join-Path $HOME 'Downloads\s301-test\s301-test'
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Celeste'
 $dll = Join-Path $game 'Mods\S301Bridge\bin\S301Bridge.dll'
 $files = @{
-  's301/__main__.py'       = '1e6530510f199d154aff5932690b66801e1537394b64998fd8460521fb5abac2'
-  's301/client.py'         = '1b0ab0ce91b442a783297fe06ef9b3d33c898f1ccbf2a135ced70783e568309b'
-  's301/env.py'            = '10c188912e629798b1256aafea6f3d238aecd2f3000a631b24834b27277966be'
-  's301/fake_game.py'      = 'b3d14a2148aca0a02346e518b889e8e343e79cc4c6d2aa5df038986fb96d5b09'
+  's301/__main__.py'       = '13f6748f990fee48cb460ad53dfb85b5ef67d41b230d5aec1495b557e43df394'
+  's301/client.py'         = '6460a29af530528420a5fb4ad4f31ddcffcf5b2b37fd4bd928b537c26e0e65d3'
+  's301/env.py'            = 'cf9a23c639024454d9bca675d356809403f5eed40d81f4c35f512cce31e64cb6'
+  's301/fake_game.py'      = '387d9096ac10d6a97eda96516abf8fa9bc7d27e3b0acd8fdb634d4a223039270'
   's301/launch.py'         = 'd19a8b4fd97c56e02011361af92fb287fea1889277df187be5afca7ee200600a'
   's301/model.py'          = '0c2362a894a48996978cf4f9104be53e26667e57995e31dedeccb64df529111b'
-  's301/navigation.py'     = '726ede9f1bea495cc88ebe2d30042a64884c2472ef9a62e27099098ffb34efe3'
-  's301/search.py'         = 'f8682be5f726ef60c2b396562f9f7054711524c05529b86849bc98a8f1ba8c4f'
+  's301/navigation.py'     = 'e93d038dccdc84f9ef7c1b85eea105da7e92855fa0d08d4340633a0c7f680407'
+  's301/search.py'         = '8e6c10951fc181846085151be778226019688326a585237ddbf7e9ec8c23dd69'
   's301/progress.py'       = '65a04b2888ed682608d56f39cd29bd430821412dc03534cb8402abc820f5b20c'
-  'mod/bin/S301Bridge.dll' = 'f311dbefac9b4d4ff9004cdbe6e1123198b59defa13b3dc36464aa04b578ce37'
+  'mod/bin/S301Bridge.dll' = '32159d511b69a5292a70312a5b88ef42a1e3f076a254c57fc028de570ecae13e'
 }
 Set-Location $root
 $new = Join-Path $root "indirilen-$($commit.Substring(0,7))"
@@ -38,7 +38,7 @@ function Start-Training($resume, $legs) {
   $paths = if (Test-Path 'runs\yollar.json') { ' --paths runs\yollar.json' } else { '' }
   @(
     '@echo off', 'title S301 egitim - kapatma', 'set PYTHONUTF8=1', "cd /d `"$root`"",
-    ".venv\Scripts\python -u -m s301 train --route $route --unlock 0.7 --legs $legs --explore 0.7$paths --entropy 0.02 --learning-rate 0.00015 --envs 10 --steps 30000000 --threads 8 --port 33021 --resume `"$resume`" --out runs\bolum1 --launch `"$game\Celeste.exe`" > runs\bolum1.log 2> runs\bolum1.err.log"
+    ".venv\Scripts\python -u -m s301 train --route $route --unlock 0.7 --legs $legs --explore 0.7$paths --entropy 0.02 --learning-rate 0.00015 --envs $Copies --steps 30000000 --threads 8 --port 33021 --resume `"$resume`" --out runs\bolum1 --launch `"$game\Celeste.exe`" > runs\bolum1.log 2> runs\bolum1.err.log"
   ) | Set-Content $bat -Encoding Default
   Start-Process $bat -WindowStyle Minimized
 }
