@@ -19,6 +19,7 @@ VEC = 33 + len(STATES)
 LEAP_TILES = 2  # atılmayla varılan yer, denemede daha önce varılan sağlam yerlerden en az bu kadar yakın olmalı
 BAND = 3  # içeriden başlangıçlar çıkışa uzaklıklarına göre bu kadar karoluk bantlara ayrılır
 PATH_SHARE = 0.7  # yolu gösterilen odada, içeriden başlayan denemelerin bu kadarı o yoldan başlar
+PATH_TRIES = 3  # yol üst üste bu kadar kez tutmazsa bırakılır
 PATH_PART = 10  # yol bu kadar hareketlik parçalara bölünür, başarı her parça için ayrı tutulur
 HOLD_STEPS = 11  # en uzun bekletme, hareket sayısı. 0,73 sn: blok 0,1 sn bekleyip 0,5 sn hızlanıyor
 
@@ -104,12 +105,19 @@ class CelesteEnv(gym.Env):
             entry = self._entry(room)
             if entry and abs(entry[0] - self.state.x) + abs(entry[1] - self.state.y) > TILE:
                 room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, entry)
-        if keys and not self._replay(keys):
-            # Tutmayan yol eğitimi durdurmasın, bir daha kullanılmaz
-            print(f"{name} odasının gösterilen yolu tutmadı, kullanılmayacak", flush=True)
-            del self.cfg.paths[name]
-            keys, self._begun = [], None
-            room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, pos)
+        for _ in range(PATH_TRIES if keys else 0):
+            # Başka odadan gelince ilk açılışa önceki odadan bir şeyler sızıyor, yol tutmuyor. Oda ikinci
+            # kez açılınca durum hep aynı
+            room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, pos, speed)
+            if self._replay(keys):
+                break
+        else:
+            if keys:
+                # Tutmayan yol eğitimi durdurmasın, bir daha kullanılmaz
+                print(f"{name} odasının gösterilen yolu tutmadı, kullanılmayacak", flush=True)
+                del self.cfg.paths[name]
+                keys, self._begun = [], None
+                room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, pos)
         self._enter(room)
         if name not in self._starts and self.from_start:
             self._starts[name] = self._find_starts(room)

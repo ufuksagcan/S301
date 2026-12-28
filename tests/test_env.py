@@ -697,6 +697,17 @@ def test_search_finds_a_path_that_training_practises_backwards(tmp_path):
     assert not env.cfg.paths  # tutmayan yol bırakılır, eğitim sürer
     env.cfg.paths = {"6": paths["6"]}
 
+    # Yol, üst üste ikinci kez açılan odada oynatılır. Bir iki kez tutmaması yolu bıraktırmaz
+    calls, reset, replay = [], env.game.reset, env._replay
+    env.game.reset = lambda *a: calls.append("reset") or reset(*a)
+    env._replay = lambda keys: calls.append("yol") or (calls.count("yol") > 2 and replay(keys))
+    while "yol" not in calls:
+        calls.clear()
+        env.reset()
+    assert calls == ["reset"] + ["reset", "yol"] * 3
+    assert env.cfg.paths
+    env.game.reset, env._replay = reset, replay
+
     # Yolun ortasından başlayınca kalan tuşlar odayı bitirir
     env.reset()
     env.cfg.paths["6"]["tuslar"] = best.keys
