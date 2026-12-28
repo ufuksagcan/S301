@@ -4,22 +4,22 @@
 param([string]$Checkpoint = '', [int]$Rooms = 0, [int]$Copies = 10)
 $ErrorActionPreference = 'Stop'
 if ($Checkpoint) { $Checkpoint = (Resolve-Path $Checkpoint).Path }
-$commit = '399a06fd539242799dd5223cb224b0ea6fac3d1d'
+$commit = '30982b7586d867f91902be3cfdfb9615d473c6b3'
 $base = "https://raw.githubusercontent.com/ufuksagcan/S301/$commit"
 $root = Join-Path $HOME 'Downloads\s301-test\s301-test'
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Celeste'
 $dll = Join-Path $game 'Mods\S301Bridge\bin\S301Bridge.dll'
 $files = @{
-  's301/__main__.py'       = '13f6748f990fee48cb460ad53dfb85b5ef67d41b230d5aec1495b557e43df394'
+  's301/__main__.py'       = '765e74bc3f132115c9794f498e8837d0f3f2fce7c48062a4ada2d7fa75552114'
   's301/client.py'         = '6460a29af530528420a5fb4ad4f31ddcffcf5b2b37fd4bd928b537c26e0e65d3'
-  's301/env.py'            = 'cf9a23c639024454d9bca675d356809403f5eed40d81f4c35f512cce31e64cb6'
+  's301/env.py'            = 'be74abeebe50369f6b2828913d083290adf09d91a94109cd3ae2ba9ddba2c787'
   's301/fake_game.py'      = '387d9096ac10d6a97eda96516abf8fa9bc7d27e3b0acd8fdb634d4a223039270'
   's301/launch.py'         = 'd19a8b4fd97c56e02011361af92fb287fea1889277df187be5afca7ee200600a'
   's301/model.py'          = '0c2362a894a48996978cf4f9104be53e26667e57995e31dedeccb64df529111b'
   's301/navigation.py'     = 'e93d038dccdc84f9ef7c1b85eea105da7e92855fa0d08d4340633a0c7f680407'
-  's301/search.py'         = '8e6c10951fc181846085151be778226019688326a585237ddbf7e9ec8c23dd69'
-  's301/progress.py'       = '65a04b2888ed682608d56f39cd29bd430821412dc03534cb8402abc820f5b20c'
-  'mod/bin/S301Bridge.dll' = '32159d511b69a5292a70312a5b88ef42a1e3f076a254c57fc028de570ecae13e'
+  's301/search.py'         = 'e8db76d2fd74536bdf2dedf3f4760162377091daca9399d11a04774dc1a395ca'
+  's301/progress.py'       = '2e95c668a85448ecf239171241305ca01b2da1df0869e59cc38127f9053b5709'
+  'mod/bin/S301Bridge.dll' = '9a3a225bd63ea791a9a8fb5a7b94136aac4b894080df6090525f1621c685a55b'
 }
 Set-Location $root
 $new = Join-Path $root "indirilen-$($commit.Substring(0,7))"
@@ -36,6 +36,11 @@ function Start-Training($resume, $legs) {
   $route = '1,2,3,4,3b,5,6,6a,6b,6c,7,8,8b,9,9b,10a,11,12,12a,end,bitis'
   # Arama programinin buldugu yollar, varsa
   $paths = if (Test-Path 'runs\yollar.json') { ' --paths runs\yollar.json' } else { '' }
+  if ((Test-Path 'runs\bolum2.json') -and (Test-Path 'runs\yollar2.json') -and $paths) {
+    # 2. bolum, 1. bolumun odalarindan sonra sirayla acilir
+    $route += ',2:start,2:0,2:1,2:d0,2:d7,2:d8,2:d3,2:d3#2,2:d2,2:d0#2,2:1#2,2:0#2,2:3x,2:3,2:4,2:5,2:6,2:7,2:8,2:9,2:10,2:2,2:11,2:12b,2:12,2:13,2:end_0,2:end_1,2:end_2,2:end_3,2:end_4,2:end_3b,2:end_5,2:end_6,bitis'
+    $paths += ' 2:runs\yollar2.json --guide runs\bolum2.json'
+  }
   @(
     '@echo off', 'title S301 egitim - kapatma', 'set PYTHONUTF8=1', "cd /d `"$root`"",
     ".venv\Scripts\python -u -m s301 train --route $route --unlock 0.7 --legs $legs --explore 0.7$paths --entropy 0.02 --learning-rate 0.00015 --envs $Copies --steps 30000000 --threads 8 --port 33021 --resume `"$resume`" --out runs\bolum1 --launch `"$game\Celeste.exe`" > runs\bolum1.log 2> runs\bolum1.err.log"
