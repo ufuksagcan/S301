@@ -35,7 +35,7 @@ function Start-Training($resume, $legs) {
   $route = '1,2,3,4,3b,5,6,6a,6b,6c,7,8,8b,9,9b,10a,11,12,12a,end,bitis'
   @(
     '@echo off', 'title S301 egitim - kapatma', 'set PYTHONUTF8=1', "cd /d `"$root`"",
-    ".venv\Scripts\python -u -m s301 train --route $route --unlock 0.7 --legs $legs --explore 0.7 --entropy 0.02 --learning-rate 0.00015 --envs 8 --steps 30000000 --threads 8 --port 33021 --resume `"$resume`" --out runs\bolum1 --launch `"$game\Celeste.exe`" > runs\bolum1.log 2> runs\bolum1.err.log"
+    ".venv\Scripts\python -u -m s301 train --route $route --unlock 0.7 --legs $legs --explore 0.7 --entropy 0.02 --learning-rate 0.00015 --envs 10 --steps 30000000 --threads 8 --port 33021 --resume `"$resume`" --out runs\bolum1 --launch `"$game\Celeste.exe`" > runs\bolum1.log 2> runs\bolum1.err.log"
   ) | Set-Content $bat -Encoding Default
   Start-Process $bat -WindowStyle Minimized
 }

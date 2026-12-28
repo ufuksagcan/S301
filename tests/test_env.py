@@ -658,3 +658,24 @@ def test_policy_is_drawn_to_rare_dashes_but_keeps_the_old_weights(port, tmp_path
     assert abs(rate() - DASH_RATE) < 0.02
     jump = model.policy.get_distribution(obs).distribution[2].probs[0, 1]
     assert abs(float(jump) - 0.5) < 0.1  # öteki tuşlarda rastgelelik sürer
+
+
+def test_shown_path_is_practised_from_the_end_backwards(port):
+    env = make(port, route=["3", "4"], start_jitter=0, explore=1.0)
+    env.reset(seed=0)
+    env.close()
+    y = env.state.y
+    path = [[env.room.x + 20 + i, y, 90.0, 0.0] for i in range(200)]
+    env = make(port, route=["3", "4"], start_jitter=0, explore=1.0, paths={"3": path})
+    env.reset(seed=0)
+    env.reset()
+    env._results["3"] = {-1 - i: (0.0, 30.0) if i < 18 else (15.0, 30.0) for i in range(20)}
+    xs = []
+    for _ in range(300):
+        env.reset()
+        if env._begun < 0:
+            xs.append(env.state.x - env.room.x)
+            assert env.state.vx > 0
+    assert 170 < len(xs) < 250  # kalanı yine haritadan seçilen yerlerden başlar
+    assert np.mean(np.array(xs) >= 200) > 0.25  # yarı yarıya bitirilen son parçalar öne çıkar
+    env.close()

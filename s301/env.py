@@ -17,6 +17,8 @@ STATES = (3, 4, 5, 7, 9, 10, 19)  # yüzme, balonda, kırmızı balonda, fırlat
 VEC = 33 + len(STATES)
 LEAP_TILES = 2  # atılmayla varılan yer, denemede daha önce varılan sağlam yerlerden en az bu kadar yakın olmalı
 BAND = 3  # içeriden başlangıçlar çıkışa uzaklıklarına göre bu kadar karoluk bantlara ayrılır
+PATH_SHARE = 0.7  # yolu gösterilen odada, içeriden başlayan denemelerin bu kadarı o yoldan başlar
+PATH_PART = 10  # yol bu kadar karelik parçalara bölünür, başarı her parça için ayrı tutulur
 HOLD_STEPS = 11  # en uzun bekletme, hareket sayısı. 0,73 sn: blok 0,1 sn bekleyip 0,5 sn hızlanıyor
 
 
@@ -44,6 +46,7 @@ class EnvConfig:
     frames_per_action: int = 4
     max_frames: int = 900  # oda başına
     start_jitter: int = 12  # başlangıcı en çok kaç piksel kaydıralım
+    paths: dict[str, list] = field(default_factory=dict)  # oda -> gösterilen yol: sırayla [x, y, vx, vy]
     explore: float = 0.0  # öğrenilmemiş odada denemelerin bu kadarı odanın içindeki bir yerden başlar
     hold: float = 0.0  # o denemelerin bu kadarı odanın başından başlar, model bindiği blokta bekletilir
     chain: bool = False  # True: rotayı tek seferde oyna, False: her deneme tek oda
@@ -329,11 +332,18 @@ class CelesteEnv(gym.Env):
         İlk başarılar çıkışın yanında gelir. Oralar öğrenildikçe çalışılan yerler odanın başına doğru kayar.
         """
         bands, results = self._places[name], self._results.setdefault(name, {})
-        names = sorted(bands)
+        path = self.cfg.paths.get(name)
+        shown = bool(path) and self.np_random.random() < PATH_SHARE
+        # Gösterilen yolun parçaları eksi numara alır, böylece bantlarla aynı yerde sayılırlar
+        names = [-1 - i for i in range(-(-len(path) // PATH_PART))] if shown else sorted(bands)
         won, tried = np.array([results.get(b, (0.0, 0.0)) for b in names]).T
         rate = (won + 1) / (tried + 2)
         weights = rate * (1 - rate) + 0.01
         self._begun = names[self.np_random.choice(len(names), p=weights / weights.sum())]
+        if shown:
+            part = path[(-1 - self._begun) * PATH_PART:][:PATH_PART]
+            x, y, vx, vy = part[self.np_random.integers(len(part))]
+            return (x, y), (vx, vy)
         standing, air = bands[self._begun]
         places = standing if standing and (not air or self.np_random.random() < 0.5) else air
         speed = (0.0, 0.0)

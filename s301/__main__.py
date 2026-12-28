@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import json
 import sys
 import time
 from contextlib import nullcontext
@@ -41,12 +42,17 @@ def make_env(cfg: EnvConfig, fake: bool):
     return build
 
 
+def load_paths(file: Path | None) -> dict[str, list]:
+    """Gösterilen yollar: {oda: [[x, y, vx, vy], ...]}."""
+    return json.loads(file.read_text(encoding="utf-8")) if file else {}
+
+
 def config(args, index: int = 0) -> EnvConfig:
     return EnvConfig(
         route=args.route.split(","), area=args.area, mode=args.mode, port=args.port + index,
         frames_per_action=args.frames_per_action, max_frames=args.max_frames,
         chain=getattr(args, "chain", False), explore=getattr(args, "explore", 0.0),
-        hold=getattr(args, "hold", 0.0),
+        hold=getattr(args, "hold", 0.0), paths=load_paths(getattr(args, "paths", None)),
         reward=Reward(novelty=getattr(args, "novelty", 0.0), same_death=-getattr(args, "same_death", 0.0),
                       dash=-getattr(args, "dash_cost", 0.0), leap=getattr(args, "leap", 0.0)),
     )
@@ -258,6 +264,7 @@ def main() -> None:
     p.add_argument("--hold", type=float, default=0.5,
                    help="hareketli bloklu odada o denemelerin bu kadarı odanın başından başlar, "
                         "model bindiği blokta rastgele bir süre bekletilir. 0 kapatır")
+    p.add_argument("--paths", type=Path, help="gösterilen yolların JSON dosyası, içeriden başlayan denemeler bunları da kullanır")
     p.add_argument("--dash-cost", type=float, default=0.3,
                    help="öğrenilmemiş odada yerden atılmanın bedeli, 0 kapatır")
     p.add_argument("--leap", type=float, default=0.8,
