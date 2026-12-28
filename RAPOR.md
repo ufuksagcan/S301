@@ -1,20 +1,34 @@
 # Eğitim raporu
 
-Son güncelleme: 28 Aralık 2026, 16.10 (Türkiye saati). Eğitim sürüyor.
+Son güncelleme: 28 Aralık 2026, 17.55 (Türkiye saati). Eğitim sürüyor.
 
 Model Celeste'nin 1. bölümünü (Forsaken City, A yüzü) sıfırdan, deneme yanılmayla öğreniyor. Tuşlar için insan kaydı ya da TAS kullanılmıyor. 1. bölümde hiç insan verisi yok. 2. bölümde, normal oynanmış bir videodan yalnızca karakterin geçtiği yerler alındı.
 
 ## Özet
 
-- 1. bölümün 20 odasından 19'u öğrenildi. 50,1 milyon adımda, başlarından başlayan son 100 denemede başarıları %92-100. Yalnızca `12a` baştan hiç geçilemedi, düzeltmesi 16.02'de kuruldu, sonucu henüz belli değil.
-- Milyonlarca adımda yalnızca bir kez geçilen `10a`, bulunan yoldan başlatma tam çalışınca yaklaşık yarım saatte %90'a çıktı.
-- 2. bölümün 34 geçişinin 16'sına arama programı yol buldu. Model o bölümü henüz çalışmıyor.
-- Rastgelelik kapalıyken ölçülen ilk 10 odada 400 denemenin 400'ü bitti.
-- Süreler oda oda ölçüldü. Bölüm henüz baştan sona tek seferde oynanmadı.
+- **Model 1. bölümü baştan sona, hiç ölmeden bitiriyor.** Rastgelelik kapalıyken 20 koşunun 20'si bitti, ortanca süre 80,78 saniye.
+- Aynı model hareketlerini rastgelelikle seçince 20 koşunun 15'ini hiç ölmeden bitirdi, en iyisi 82,60 saniye.
+- Model dosyası: [`modeller/bolum1.zip`](modeller/bolum1.zip), toplam 55,8 milyon adım.
+- 2. bölümün eğitimi 17.43'te bu modelin kopyasından başladı. Arama programı 34 geçişin 32'sine yol buldu, `7` ve `10` eksik.
+
+## Baştan sona koşular
+
+Koşu tek seferde oynanıyor, ilk ölümde bitmemiş sayılıyor.
+
+| Toplam adım | Rastgelelik kapalı | Rastgelelik açık | Açıkken en iyi süre |
+| --- | --- | --- | --- |
+| yaklaşık 52 milyon | 0/20 | 0/40 | yok |
+| 53,4 milyon | 0/20 | 2/20 | 89,42 sn |
+| 55,0 milyon | 0/20 | 10/20 | 82,77 sn |
+| 55,6 milyon | 20/20 | 11/20 | 82,18 sn |
+| **55,8 milyon (seçilen)** | **20/20** | **15/20** | 82,60 sn |
+| 56,0 milyon | 0/20 | 15/20 | 81,67 sn |
+
+Rastgelelik kapalıyken 20 koşu 1. odanın 20 farklı noktasından başlıyor, ama kısa sürede birbirine benziyor. O yüzden sonuç kayıttan kayda 0/20 ile 20/20 arasında sıçrıyor ve 20/20, 20 bağımsız koşu kadar güçlü bir kanıt değil. Sağlamlığı daha iyi gösteren sayı 15/20.
 
 ## Oda sonuçları
 
-Her odada 40 deneme, odanın başından. "Eğitimdeki gibi" sütununda model hareketlerini rastgelelikle seçer, öteki sütunlarda en iyi bildiği hareketi yapar.
+Eğitimin ilk yarısından, ilk 10 oda için ölçüm. Her odada 40 deneme, odanın başından. "Eğitimdeki gibi" sütununda model hareketlerini rastgelelikle seçer, öteki sütunlarda en iyi bildiği hareketi yapar.
 
 | Oda | Bitirme | Eğitimdeki gibi | Ortalama süre | En iyi süre |
 | --- | --- | --- | --- | --- |
@@ -105,19 +119,26 @@ Yani farkı 1. değişiklik yaratıyor gibi, ama tekrar sayısı az. 2 ve 3'ün 
 
 **Ayna sahnesi oyunu çökertiyordu.** 2. bölümde konuşma ve sahneleri mod kendisi geçiyor. Sahne tam başlarken yeni deneme açılırsa oyun kapanıyordu. Eski mod 155. açılışta çöktü, düzeltilmiş mod 3.737 açılışta çökmedi.
 
+**Odaları tek tek bilmek yetmedi.** 20 odanın hepsi öğrenildiğinde bile tam koşuların hiçbiri bitmedi. Odalar hep durarak başlanmıştı, tam koşuda ise model odaya koşarak ya da havada giriyor. Artık denemelerin yarısı bir ya da iki oda önceden başlıyor (`--flow`). Kurulduktan yaklaşık 45 dakika sonra 20 koşunun 15'i bitti. Koşarak girişte 8. oda %69'dan %96'ya, 6b %72'den %92'ye, 9b %71'den %85'e çıktı.
+
+**En iyi bildiği hareket bazen kilitliyor.** 56,0 milyon adımdaki kayıt, rastgelelik kapalıyken 3. odada yaklaşık 400 kare kıpırdamadan durup sonra düştü. Aynı kayıt rastgelelik açıkken o odayı 62 girişin 61'inde geçti. Bu yüzden saklanacak model iki ölçüme birlikte bakılarak seçiliyor.
+
+**Yeni oda çalışılırken eskiler unutuluyordu.** 12a öğrenilirken 6. oda %41'e indi. Öğrenilmiş odalar artık denemelerin en çok üçte ikisini alıyor ve biri %70'in altındayken yeni oda açılmıyor. Bölümler de ayrı ayrı öğretiliyor: biten bölümün modeli saklanıyor, sıradaki onun kopyasından başlıyor.
+
 ## Eski odaların başarısı neden düşük görünüyor
 
 Eğitim günlüğünde eski odalar %99-100'den yer yer %74-95'e indi. Aynı model rastgelelik kapalıyken bu odaların hepsini 40/40 bitirdi. Yani model odaları unutmadı, düşük görünen oran büyük olasılıkla eğitimde eklenen rastgelelikten geliyor.
 
 ## Sınırlar
 
-- Odalar ayrı ayrı oynanıyor. Bir odaya koşarak girmek ile başından durarak başlamak farklıdır, bu yüzden oda sürelerinin toplamı bölüm süresi sayılmaz.
+- Tablodaki oda süreleri durarak başlanan denemelerden, toplamları bölüm süresi sayılmaz.
+- Bölüm süresi modun saydığı oyun karelerinden hesaplanıyor. Oyunun kendi sayacıyla karşılaştırılmadı.
 - Başlangıç noktası her denemede en çok 12 piksel kayıyor, bunun dışında koşullar hep aynı. Modelin hiç görmediği odalarda ne yapacağı ölçülmedi.
 - Bölümün son odası, bitiş alanına girilerek geçiliyor. 1. bölümde başarısı %100.
 - Başka projelerle süre karşılaştırması aynı koşulda yapılmadı.
 
 ## Sırada
 
-1. `12a` odasını, sonra 2. bölümün odalarını öğrenmek.
-2. 1. bölümü tek seferde baştan sona oynatmak.
-3. Yalnızca hıza çalışan ayrı bir eğitim. Örneğin 5. oda ortalama 5,40 saniyede bitiyor, en iyisi 4,02.
+1. 2. bölümü öğrenmek ve baştan sona bitirmek.
+2. İki bölümün modelini tek modelde birleştirmeyi denemek. Amaç, sonunda oyunun tamamını tek modelin oynaması.
+3. Diğer bölümler, ardından yalnızca hıza çalışan ayrı bir eğitim.

@@ -5,7 +5,8 @@ Celeste'yi deneme yanılmayla (pekiştirmeli öğrenme) öğrenen bir model. Ön
 ## Durum
 
 - Python tarafı (ortam, ödül, PPO eğitimi) çalışıyor ve uydurma bir deneme oyunuyla test edildi.
-- Celeste modu (`mod/`) gerçek oyunda çalışıyor. 8 kopya aynı anda, rastgele tuşlarla toplam normalin yaklaşık 373 katı hızda oynadı. Sıfırdan eğitilen model 1. bölümün ilk 11 odasını öğrendi. Bölümün geri kalanını sırayla öğreniyor, sonuçlar [raporda](RAPOR.md).
+- Celeste modu (`mod/`) gerçek oyunda çalışıyor. 8 kopya aynı anda, rastgele tuşlarla toplam normalin yaklaşık 373 katı hızda oynadı. Sıfırdan eğitilen model 1. bölümü baştan sona hiç ölmeden bitiriyor, şimdi 2. bölümü öğreniyor. Sonuçlar [raporda](RAPOR.md).
+- 1. bölümün modeli: [`modeller/bolum1.zip`](modeller/bolum1.zip).
 
 ## Kurulum
 
@@ -38,6 +39,14 @@ Deneme oyununun fiziği Celeste'ye yalnızca kabaca benzer. Burada eğitilen mod
    python -m s301 train --route 1,2 --out runs/oda1
    python -m s301 evaluate --route 1,2 runs/oda1/son.zip
    ```
+
+### Hazır modeli izle
+
+`watch` modeli bir oyun penceresinde normal hızda oynatır. Steam açık olmalı. Ölürse o odanın başından sürer, bölüm bitince başa döner. Pencereyi kapatınca durur.
+
+```powershell
+python -m s301 watch --deterministic --route 1,2,3,4,3b,5,6,6a,6b,6c,7,8,8b,9,9b,10a,11,12,12a,end,bitis --launch "...\Celeste\Celeste.exe" modeller/bolum1.zip
+```
 
 ### Aynı anda birden çok deneme
 
@@ -72,6 +81,10 @@ python -m s301 train --route 1,2,3 --unlock 0.7 --envs 8 --launch "...\Celeste\C
 `--resume` ile verilen model daha küçük bir gözlemle eğitilmişse öğrendikleri korunarak yeni ağa taşınır.
 
 Eğitim penceresini gizleme, küçült. Windows gizli pencerede çalışan eğitimi çok yavaşlatıyor.
+
+### Odaları koşarak bağlama
+
+Odaları tek tek öğrenen model bölümü tek seferde bitiremez, çünkü odaya hep durarak başlamıştır. `--flow 0.5` denemelerin yarısını bir ya da iki oda önceden başlatır, model asıl odaya oyun sıfırlanmadan koşarak girer.
 
 ### Keşif ödülü
 
