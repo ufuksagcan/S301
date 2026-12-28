@@ -48,6 +48,7 @@ class Progress(BaseCallback):
         self.wins: dict[str, int] = defaultdict(int)
         self.best: dict[str, int] = {}
         self.inside = defaultdict(lambda: deque(maxlen=5 * WINDOW))  # içeriden başlayan denemeler: (uzaklık, bitti mi)
+        self.pieces = defaultdict(lambda: deque(maxlen=WINDOW))  # içeriden başlayanlar yolun sıradaki parçasını geçti mi
         self.no_dash = defaultdict(lambda: deque(maxlen=WINDOW))  # ölürken atılma hakkı bitmiş miydi
         self.dashes = defaultdict(lambda: deque(maxlen=WINDOW))  # baştan başlayan denemeler: (atılma sayısı, ilk atılmanın karesi)
         self.flowed = defaultdict(lambda: deque(maxlen=WINDOW))  # önceki odadan koşarak girilen denemeler
@@ -62,6 +63,7 @@ class Progress(BaseCallback):
             room, won = info["room"], info["is_success"]
             if info["begin"] is not None:
                 self.inside[room].append((info["begin"], won))
+                self.pieces[room].append(info["piece"])
             if not info["from_start"]:
                 continue
             if info["flowed"]:
@@ -93,6 +95,7 @@ class Progress(BaseCallback):
                     self.logger.record(f"oda {room}/ilk_atilma_karesi", float(np.median(first)))
             if room not in self.learned and self.inside[room]:
                 self.logger.record(f"oda {room}/cozulen_uzaklik", self._solved(room))
+                self.logger.record(f"oda {room}/parca_gecen", sum(self.pieces[room]) / len(self.pieces[room]))
             if room in self.best:
                 self.logger.record(f"oda {room}/en_iyi_saniye", self.best[room] / 60)
         if self.unlock is None:

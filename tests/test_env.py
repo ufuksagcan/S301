@@ -1,3 +1,4 @@
+import dataclasses
 import socket
 import sys
 from pathlib import Path
@@ -1100,3 +1101,33 @@ def test_the_other_side_of_a_solid_thing_is_not_near_the_way():
     assert field[under] > field[22, 19] and np.isfinite(field[:23]).all()
     side = [c.SOLID, 0, 40, 160, 8, 0, 0, 1]
     assert guided_field(room, "b", points)[6, 5] < 30 < guided_field(room, "b", points, around=[side])[6, 5]
+
+
+def test_a_long_way_keeps_what_was_really_walked(port):
+    env = make(port, route=["1", "2"], start_jitter=0)
+    env.reset(seed=0)
+    env.begin, env.frames = 500.0, 0
+    assert env._lost(300.0) == 200  # yol gösterilmeyen odada hepsi geri alınır
+    env.cfg.guides["1"] = [(0, 0), (8, 0)]
+    assert env._lost(300.0) == 40 and env._lost(480.0) == 20 and env._lost(510.0) == 0
+    env.dist = 400.0
+    env._track(100.0)  # yolun ilerisine düştü: ne parça geçmiş sayılır ne ödül kalır
+    assert env.piece_at is None and env._lost(400.0) == 100
+    env.frames = 80
+    for env.dist in np.arange(398.0, 355.0, -2.0):
+        env._track(2.0)
+        env.frames += 4
+    assert env.piece_at is not None and 80 < env.piece_at < env.frames
+    assert env._lost(env.dist) == 40 + env.skipped
+
+    # Parçayı geçtikten hemen sonra ölen sayılmaz, bir süre daha yaşayan sayılır
+    remembered = []
+    env._remember = remembered.append
+    env._begun, stepped = -1, env.game.step
+    env.game.step = lambda *a: dataclasses.replace(stepped(*a), dead=True)
+    for later in (0, 100):
+        env.piece_at = env.frames - later
+        assert not env.step(np.zeros(5, dtype=np.int64))[4]["is_success"]
+    assert remembered == [False, True]
+    env.game.step = stepped
+    env.close()

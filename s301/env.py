@@ -26,6 +26,9 @@ SPAWN_NEAR = 10  # yolun başına bu kadar karodan uzak doğuş yeri başka bir 
 GROUND_LOOK = 12  # o zaman yolun ilk bu kadar noktasında zemin aranır
 PATH_TRIES = 3  # yol üst üste bu kadar kez tutmazsa bırakılır
 PATH_PART = 10  # yol bu kadar hareketlik parçalara bölünür, başarı her parça için ayrı tutulur
+PIECE = 40  # yolu gösterilen odada bu kadar karo ilerleyen deneme, çıkışa varmasa da ilerlemesini korur
+PIECE_FRAMES = 60  # ilerledikten sonra bu kadar kare daha yaşamalı, yoksa çukura düşmek de ilerleme olurdu
+STRIDE = 6  # bir harekette bundan çok karo yaklaşmak yürümek değil, yolun ilerisine düşmektir
 HOLD_STEPS = 11  # en uzun bekletme, hareket sayısı. 0,73 sn: blok 0,1 sn bekleyip 0,5 sn hızlanıyor
 
 
@@ -35,7 +38,7 @@ class Reward:
     frame: float = -0.005
     frame_learned: float = -0.01  # öğrenilen odada hız daha önemli
     frame_new: float = -0.0025  # öğrenilmeyen odada yol aramaya zaman kalsın
-    tile: float = 0.1  # çıkışa bir karo yaklaşmak, ölünce geri alınır
+    tile: float = 0.1  # çıkışa bir karo yaklaşmak, ölünce geri alınır. Uzun yolda yalnızca son kısmı, bkz. _lost
     goal: float = 1.0  # anahtar almak, düğmeye basmak, kilit açmak, ölünce geri alınır
     novelty: float = 0.0  # az gidilmiş bir yere basmak ya da tutunmak, gidildikçe azalır
     death: float = -1.0  # daha büyüğü modeli çekingen yapıyor
@@ -159,6 +162,22 @@ class CelesteEnv(gym.Env):
         self.goals, self.earned = self.state.goals, 0.0
         self.frames = self.room_frames = 0
         self.dashes, self.first_dash = 0, None
+        self.skipped, self.piece_at = 0.0, None
+
+    def _lost(self, dist: float) -> float:
+        """Ölünce ödülü geri alınan ilerleme, karo cinsinden.
+
+        Yol gösterilmeyen odada hepsidir. Yolu gösterilen uzun odada ise yalnızca son kısmıdır: yoksa 500 karoluk
+        yolun 200 karosunu geçip ölen deneme, hiç ilerlememiş gibi görünür. Yürümeden atlanan yer hep geri alınır.
+        """
+        gone = max(self.begin - dist, 0)
+        return min(gone, PIECE + self.skipped) if self.cfg.route[self.leg] in self.cfg.guides else gone
+
+    def _track(self, closer: float) -> None:
+        """Denemenin yolun bir parçasını geçip geçmediğine bakar."""
+        self.skipped += max(closer - STRIDE, 0)
+        if self.piece_at is None and self.begin - self.dist - self.skipped >= PIECE:
+            self.piece_at = self.frames
 
     def _run_in(self) -> None:
         """Seçilen odaya bir ya da iki oda geriden, koşarak girilmesini sağlar.
@@ -350,7 +369,7 @@ class CelesteEnv(gym.Env):
         if s.dead or not reached and (timeout or s.completed or s.room != self.room.name):
             # Yaklaşma ödülü geri alınmazsa çukura koşup ölmek kârlı oluyor. Rotadan çıkmak ve süreyi
             # doldurmak da ölmek gibidir, yoksa model odadan kaçmayı ya da bir yerde asılı kalmayı seçiyor
-            reward += rw.death - rw.tile * max(self.begin - before, 0) - self.earned + self._same_death()
+            reward += rw.death - rw.tile * self._lost(before) - self.earned + self._same_death()
             done = True
         elif reached:
             reward += rw.finish + rw.tile * before
@@ -363,15 +382,20 @@ class CelesteEnv(gym.Env):
                 done = success = True
         else:
             self.dist = self._distance()
+            self._track(before - self.dist)
             reward += rw.tile * (before - self.dist) + self._novelty() + self._goal() + self._leap()
 
         self.won = success
+        piece = success
+        if self.cfg.route[self.leg] in self.cfg.guides and self.piece_at is not None:
+            # Uzun odada çıkışa varmak aranırsa yalnızca yolun sonu çalışılır, başına sıra saatler sonra gelir
+            piece |= self.frames - self.piece_at >= PIECE_FRAMES
         if self._begun is not None and done:
-            self._remember(success)
+            self._remember(piece)
         info = {
             "is_success": success, "frames": self.frames, "room": self.cfg.route[self.leg],
             "dead": s.dead, "from_start": self.from_start, "dist": self.dist,
-            "no_dash": s.dead and s.dashes == 0, "begin": None if self._begun is None else self.begin,
+            "no_dash": s.dead and s.dashes == 0, "begin": None if self._begun is None else self.begin, "piece": piece,
             "flowed": self.flowed, "dashes": self.dashes, "first_dash": self.first_dash,
         }
         return self._obs(), float(reward), done, False, info
