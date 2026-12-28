@@ -477,7 +477,8 @@ def test_dashing_costs_only_in_unlearned_rooms(port):
         plain = env.step([0, 1, 0, 0, 0])[1]
         env.reset(seed=0)
         env.learned = learned
-        dashed = env.step([0, 1, 0, 1, 0])[1]
+        _, dashed, _, _, info = env.step([0, 1, 0, 1, 0])
+        assert info["dashes"] == 1 and info["first_dash"] == 0
         env.close()
         return dashed - plain
 

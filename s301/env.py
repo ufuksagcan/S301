@@ -107,6 +107,7 @@ class CelesteEnv(gym.Env):
         self.goals, self.earned = self.state.goals, 0.0
         self.last = np.zeros(5, dtype=np.int64)
         self.frames = self.room_frames = 0
+        self.dashes, self.first_dash = 0, None
         return self._obs(), {}
 
     def set_legs(self, weights: list[float], learned: list[bool]) -> None:
@@ -188,7 +189,11 @@ class CelesteEnv(gym.Env):
         self.last = np.asarray(action)
         before, dashes = self.dist, self.state.dashes
         self.state = s = self.game.step(buttons(action), cfg.frames_per_action)
-        spent = max(dashes - s.dashes, 0) if not self.learned else 0
+        used = max(dashes - s.dashes, 0)
+        if used and self.first_dash is None:
+            self.first_dash = self.frames
+        self.dashes += used
+        spent = used if not self.learned else 0
         passed = s.frames
         if s.riding:
             self._carriers.add(s.room)
@@ -228,6 +233,7 @@ class CelesteEnv(gym.Env):
             "is_success": success, "frames": self.frames, "room": self.cfg.route[self.leg],
             "dead": s.dead, "from_start": self.from_start, "dist": self.dist,
             "no_dash": s.dead and s.dashes == 0, "begin": None if self._begun is None else self.begin,
+            "dashes": self.dashes, "first_dash": self.first_dash,
         }
         return self._obs(), float(reward), done, False, info
 

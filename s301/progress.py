@@ -46,6 +46,7 @@ class Progress(BaseCallback):
         self.best: dict[str, int] = {}
         self.inside = defaultdict(lambda: deque(maxlen=5 * WINDOW))  # içeriden başlayan denemeler: (uzaklık, bitti mi)
         self.no_dash = defaultdict(lambda: deque(maxlen=WINDOW))  # ölürken atılma hakkı bitmiş miydi
+        self.dashes = defaultdict(lambda: deque(maxlen=WINDOW))  # baştan başlayan denemeler: (atılma sayısı, ilk atılmanın karesi)
         self.learned: set[str] = set()
         self.healthy: tuple[frozenset, dict, dict] | None = None  # odalar, ağ, eniyileyici
         self.broken: dict[str, int] = {}  # oda -> bozulduğu adım
@@ -60,6 +61,7 @@ class Progress(BaseCallback):
             if not info["from_start"]:
                 continue
             self.recent[room].append((won, 0 if won else info["dist"]))
+            self.dashes[room].append((info["dashes"], info["first_dash"]))
             if info["dead"]:
                 self.no_dash[room].append(info["no_dash"])
             if won:
@@ -76,6 +78,11 @@ class Progress(BaseCallback):
             self.logger.record(f"oda {room}/bitiren", self.wins[room])
             if self.no_dash[room]:
                 self.logger.record(f"oda {room}/atilmasiz_olum", sum(self.no_dash[room]) / len(self.no_dash[room]))
+            if self.dashes[room]:
+                self.logger.record(f"oda {room}/atilma_sayisi", sum(n for n, _ in self.dashes[room]) / len(self.dashes[room]))
+                first = [at for _, at in self.dashes[room] if at is not None]
+                if first:
+                    self.logger.record(f"oda {room}/ilk_atilma_karesi", float(np.median(first)))
             if room not in self.learned and self.inside[room]:
                 self.logger.record(f"oda {room}/cozulen_uzaklik", self._solved(room))
             if room in self.best:
