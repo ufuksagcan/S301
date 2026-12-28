@@ -111,8 +111,8 @@ def test_time_limit(port):
     env = make(port, max_frames=40)
     env.reset(seed=0)
     ends = [env.step([0, 0, 0, 0, 0])[2:4] for _ in range(10)]
-    assert ends[-1] == (False, True)
-    assert not any(t for _, t in ends[:-1])
+    assert ends[-1] == (True, False)  # süre dolması yarım kalmış değil, başarısız sayılır
+    assert not any(d for d, _ in ends[:-1])
     env.close()
 
 
@@ -463,3 +463,28 @@ def test_no_more_rooms_open_while_many_are_unlearned():
         return p.legs
 
     assert after(waiting=2) == 6 and after(waiting=3) == 5
+
+
+def test_dashing_costs_only_in_unlearned_rooms(port):
+    def cost(learned):
+        env = make(port, start_jitter=0, reward=Reward(dash=-0.3))
+        env.reset(seed=0)
+        env.learned = learned
+        plain = env.step([0, 1, 0, 0, 0])[1]
+        env.reset(seed=0)
+        env.learned = learned
+        dashed = env.step([0, 1, 0, 1, 0])[1]
+        env.close()
+        return dashed - plain
+
+    assert cost(False) < cost(True) - 0.2
+
+
+def test_leaving_the_route_costs_like_dying(port):
+    env = make(port, route=["2", "3"], start_jitter=0)
+    env.reset(seed=0)
+    done = False
+    while not done:
+        _, reward, done, _, info = env.step([1, 0, 0, 0, 0])  # soldan 1. odaya geri çıkar
+    assert not info["dead"] and not info["is_success"] and reward < -0.9
+    env.close()

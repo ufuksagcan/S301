@@ -33,6 +33,7 @@ class Progress(BaseCallback):
         self.recent = defaultdict(lambda: deque(maxlen=WINDOW))
         self.wins: dict[str, int] = defaultdict(int)
         self.best: dict[str, int] = {}
+        self.no_dash = defaultdict(lambda: deque(maxlen=WINDOW))  # ölürken atılma hakkı bitmiş miydi
         self.learned: set[str] = set()
 
     def _on_step(self) -> bool:
@@ -41,6 +42,8 @@ class Progress(BaseCallback):
                 continue
             room, won = info["room"], info["is_success"]
             self.recent[room].append((won, 0 if won else info["dist"]))
+            if info["dead"]:
+                self.no_dash[room].append(info["no_dash"])
             if won:
                 self.wins[room] += 1
                 self.best[room] = min(self.best.get(room, info["frames"]), info["frames"])
@@ -51,6 +54,8 @@ class Progress(BaseCallback):
             self.logger.record(f"oda {room}/basari", self._rate(room))
             self.logger.record(f"oda {room}/kalan_yol", sum(d for _, d in tries) / len(tries))
             self.logger.record(f"oda {room}/bitiren", self.wins[room])
+            if self.no_dash[room]:
+                self.logger.record(f"oda {room}/atilmasiz_olum", sum(self.no_dash[room]) / len(self.no_dash[room]))
             if room in self.best:
                 self.logger.record(f"oda {room}/en_iyi_saniye", self.best[room] / 60)
         if self.unlock is None:

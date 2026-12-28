@@ -1,12 +1,12 @@
 # Eğitim raporu
 
-Son güncelleme: 28 Aralık 2026, 08.50 (Türkiye saati). Eğitim sürüyor.
+Son güncelleme: 28 Aralık 2026, 11.45 (Türkiye saati). Eğitim sürüyor.
 
 Model Celeste'nin 1. bölümünü (Forsaken City, A yüzü) sıfırdan, deneme yanılmayla öğreniyor. İnsan kaydı ya da TAS kullanılmıyor.
 
 ## Özet
 
-- 20 odalık rotanın ilk 14 odası öğrenildi. `9b`, `10a` ve `11` odalarını baştan bitiren henüz yok.
+- 20 odalık rotanın ilk 15 odası öğrenildi, başarıları %94-100. `10a` ve `11` odalarını baştan bitiren henüz yok, `12` bir kez bitirildi.
 - Rastgelelik kapalıyken ölçülen ilk 10 odada 400 denemenin 400'ü bitti.
 - Süreler oda oda ölçüldü. Bölüm henüz baştan sona tek seferde oynanmadı.
 
@@ -46,6 +46,7 @@ Bir oda, başından başlayan son 100 denemenin %70'i bitince öğrenilmiş say�
 | 8 | 14,28 milyon |
 | 8b | 14,3 ile 20,8 milyon arasında, tam adım kaydı yok |
 | 9 | 16,68 milyon |
+| 9b | 22,76 milyon |
 
 1. oda ayrı bir eğitimde, yaklaşık 250-400 bin adımda öğrenildi. Oda oda eğitim onun kaydından devam etti.
 
@@ -63,11 +64,15 @@ Birlikte kurulan değişikliklerden sonra 6a yaklaşık 200 bin adımda öğreni
 
 Hepsi aynı anda değiştiği için her birinin payı bilinmiyor.
 
-**Hareketli blokta beklemiyordu.** 8b odasında karakterin bloğa binip beklemesi, blok onu yukarı taşırken zıplaması gerekiyor. Model 1,5 milyon adımda baştan yalnızca 1 kez bitirdi. Bloğun hızını ve fırlatma gücünü gösteren sürümden sonra odayı öğrendi, başarısı %80. Diğer bölümlerin mekanikleri için yapılanlar [MEKANIKLER.md](MEKANIKLER.md) dosyasında, henüz gerçek oyunda çalıştırılmadı.
+**Hareketli blokta beklemiyordu.** 8b odasında karakterin bloğa binip beklemesi, blok onu yukarı taşırken zıplaması gerekiyor. Model 1,5 milyon adımda baştan yalnızca 1 kez bitirdi. Bloğun hızını ve fırlatma gücünü gösteren sürümden sonra odayı öğrendi, başarısı %80. Diğer bölümlerin mekanikleri için yapılanlar [MEKANIKLER.md](MEKANIKLER.md) dosyasında, gerçek oyunda çalışıyor.
 
-**Eski odalar birden düştü.** 20,7 milyon adımda 6. oda %0'a, 5. oda %53'e indi, 5. oda sonra toparlandı. Olası neden çok büyük güncelleme adımları ve aynı anda üç öğrenilmemiş odanın açık olması. Güncelleme büyüklüğüne ve öğrenilmemiş oda sayısına sınır kondu, etkisi henüz ölçülmedi.
+**Eski odalar birden düştü.** 20,7 milyon adımda 6. oda %0'a, 5. oda %53'e indi, 5. oda sonra toparlandı. Olası neden çok büyük güncelleme adımları ve aynı anda üç öğrenilmemiş odanın açık olması. Sağlam bir kayda dönüldü, güncelleme büyüklüğüne ve öğrenilmemiş oda sayısına sınır kondu. Sonraki 12 milyon adımda düşüş görülmedi.
 
-**Eğitim yavaştı.** Eğitim gizli pencerede başlatılınca Windows onu çok yavaş çalıştırıyordu. Küçültülmüş pencereye geçince hız saniyede yaklaşık 290 adımdan 890'a, sonraki düzeltmelerle 1450'ye çıktı. Gece çalışan sürümde yeniden 407'ye düştü. Büyük olasılıkla Windows'un güç tasarrufu: ayrı bir ölçümde aynı hesabı 7-8 kat yavaşlattı.
+**Odadan kaçmak bedavaydı.** 10a odasında 48 denemenin 48'inde model atılıp alttaki boşluktan önceki odaya geri çıktı. Ölmek puan kaybettiriyordu, rotadan çıkmak kaybettirmiyordu. Artık geri çıkmak ve süreyi doldurmak da ölmek gibi sayılıyor. Etkisi gerçek oyunda henüz ölçülmedi.
+
+**Atılma hakkı erken harcanıyordu.** 10a'da ilk atılma ortanca 4. karede ve yerdeyken geliyordu. Yalnızca havada zamanında atılarak geçilen bir deneme odası yapıldı. Orada öğrenilmemiş odadaki her atılmaya 0,3 puan bedel koymak, 120 bin adım sonundaki başarıyı iki tekrarda %0 ve %2'den %70 ve %91'e çıkardı. Atılma tuşunu bir süre kilitlemek denendi, belirgin bir yararı görülmedi. Bedelin etkisi gerçek oyunda henüz ölçülmedi.
+
+**Eğitim yavaştı.** Eğitim gizli pencerede başlatılınca Windows onu çok yavaş çalıştırıyordu. Küçültülmüş pencereye geçince hız saniyede yaklaşık 290 adımdan 890'a, sonraki düzeltmelerle 1450'ye çıktı. Gece çalışan sürümde yeniden 407'ye düştü. Büyük olasılıkla Windows'un güç tasarrufu: ayrı bir ölçümde aynı hesabı 7-8 kat yavaşlattı. Eğitim artık bu ayarı kendisi için kapatıyor, hız 1320'ye döndü.
 
 ## Eski odaların başarısı neden düşük görünüyor
 

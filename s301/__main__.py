@@ -47,7 +47,8 @@ def config(args, index: int = 0) -> EnvConfig:
         frames_per_action=args.frames_per_action, max_frames=args.max_frames,
         chain=getattr(args, "chain", False), explore=getattr(args, "explore", 0.0),
         hold=getattr(args, "hold", 0.0),
-        reward=Reward(novelty=getattr(args, "novelty", 0.0), same_death=-getattr(args, "same_death", 0.0)),
+        reward=Reward(novelty=getattr(args, "novelty", 0.0), same_death=-getattr(args, "same_death", 0.0),
+                      dash=-getattr(args, "dash_cost", 0.0)),
     )
 
 
@@ -254,6 +255,8 @@ def main() -> None:
     p.add_argument("--hold", type=float, default=0.5,
                    help="hareketli bloklu odada o denemelerin bu kadarı odanın başından başlar, "
                         "model bindiği blokta rastgele bir süre bekletilir. 0 kapatır")
+    p.add_argument("--dash-cost", type=float, default=0.3,
+                   help="öğrenilmemiş odada her atılmanın bedeli, 0 kapatır")
 
     p = command("rooms", rooms, "bölümün odalarını ve aralarındaki geçişleri listele")
 

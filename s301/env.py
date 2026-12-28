@@ -28,6 +28,7 @@ class Reward:
     goal: float = 1.0  # anahtar almak, düğmeye basmak, kilit açmak, ölünce geri alınır
     novelty: float = 0.0  # az gidilmiş bir yere basmak ya da tutunmak, gidildikçe azalır
     death: float = -1.0  # daha büyüğü modeli çekingen yapıyor
+    dash: float = 0.0  # öğrenilmemiş odada her atılmanın bedeli, yoksa hak daha yerdeyken harcanıyor
     same_death: float = 0.0  # son ölümlerin hepsi aynı yerdeyse eklenen ceza, azsa orantılı küçülür
 
 
@@ -183,8 +184,9 @@ class CelesteEnv(gym.Env):
     def step(self, action):
         cfg, rw = self.cfg, self.cfg.reward
         self.last = np.asarray(action)
-        before = self.dist
+        before, dashes = self.dist, self.state.dashes
         self.state = s = self.game.step(buttons(action), cfg.frames_per_action)
+        spent = max(dashes - s.dashes, 0) if not self.learned else 0
         passed = s.frames
         if s.riding:
             self._carriers.add(s.room)
@@ -194,14 +196,17 @@ class CelesteEnv(gym.Env):
         self.rode = s.riding
         self.frames += passed
         self.room_frames += passed
-        reward = self._frame_cost() * passed
+        reward = self._frame_cost() * passed + rw.dash * spent
         done, success = False, False
 
-        if s.dead:
-            # Yaklaşma ödülü geri alınmazsa çukura koşup ölmek kârlı oluyor
+        timeout = self.room_frames >= cfg.max_frames
+        reached = s.room == self.cfg.route[self.leg + 1]
+        if s.dead or not reached and (timeout or s.room != self.room.name):
+            # Yaklaşma ödülü geri alınmazsa çukura koşup ölmek kârlı oluyor. Rotadan çıkmak ve süreyi
+            # doldurmak da ölmek gibidir, yoksa model odadan kaçmayı ya da bir yerde asılı kalmayı seçiyor
             reward += rw.death - rw.tile * max(self.begin - before, 0) - self.earned + self._same_death()
             done = True
-        elif s.room == self.cfg.route[self.leg + 1]:
+        elif reached:
             reward += rw.finish + rw.tile * before
             if cfg.chain and self.leg + 2 < len(cfg.route):
                 self.leg += 1
@@ -210,21 +215,19 @@ class CelesteEnv(gym.Env):
                 self._enter(self.game.room())
             else:
                 done = success = True
-        elif s.room != self.room.name:
-            done = True  # rotadan çıktı
         else:
             self.dist = self._distance()
             reward += rw.tile * (before - self.dist) + self._novelty() + self._goal()
 
-        truncated = not done and self.room_frames >= cfg.max_frames
-        if self._begun and (done or truncated):
+        if self._begun and done:
             self._begun[2] += success
             self._begun[3] += 1
         info = {
             "is_success": success, "frames": self.frames, "room": self.cfg.route[self.leg],
             "dead": s.dead, "from_start": self.from_start, "dist": self.dist,
+            "no_dash": s.dead and s.dashes == 0,
         }
-        return self._obs(), float(reward), done, truncated, info
+        return self._obs(), float(reward), done, False, info
 
     def close(self):
         self.game.close()
