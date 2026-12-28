@@ -1,10 +1,11 @@
 # Installs one tested version and continues training. Needs internet only for the first step.
 # -Checkpoint: continue from this file (in a folder of an earlier run) instead of the newest one.
 # -Rooms: number of open rooms. -Copies: number of games.
-param([string]$Checkpoint = '', [int]$Rooms = 0, [int]$Copies = 10)
+# -Chapter2: train chapter 2 alone, starting from the finished chapter 1 model given with -Checkpoint.
+param([string]$Checkpoint = '', [int]$Rooms = 0, [int]$Copies = 10, [switch]$Chapter2)
 $ErrorActionPreference = 'Stop'
 if ($Checkpoint) { $Checkpoint = (Resolve-Path $Checkpoint).Path }
-$commit = 'c01e85e5fd95c48b3848cc82eab099e265433bbe'
+$commit = 'd9f17c5113c101354e2f1bc13dda918cf210585c'
 $base = "https://raw.githubusercontent.com/ufuksagcan/S301/$commit"
 $root = Join-Path $HOME 'Downloads\s301-test\s301-test'
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Celeste'
@@ -12,7 +13,7 @@ $dll = Join-Path $game 'Mods\S301Bridge\bin\S301Bridge.dll'
 $files = @{
   's301/__main__.py'       = 'b314dfc91ab8222ec964f3a2d721678af30e5aab158b3e041b5a3be91c773f79'
   's301/client.py'         = '6460a29af530528420a5fb4ad4f31ddcffcf5b2b37fd4bd928b537c26e0e65d3'
-  's301/env.py'            = '202373d0879fec3d049ff005a6b19217a786984a3b8ce8e68cc09272ac89f635'
+  's301/env.py'            = 'a46707ac8f4e52904a603f9054878e6e525c5306b206ac2951a264352ad1258c'
   's301/fake_game.py'      = '387d9096ac10d6a97eda96516abf8fa9bc7d27e3b0acd8fdb634d4a223039270'
   's301/launch.py'         = 'd19a8b4fd97c56e02011361af92fb287fea1889277df187be5afca7ee200600a'
   's301/model.py'          = '0c2362a894a48996978cf4f9104be53e26667e57995e31dedeccb64df529111b'
@@ -40,11 +41,11 @@ function Start-Training($resume, $legs) {
   $paths = if (Test-Path 'runs\yollar.json') { ' --paths runs\yollar.json' } else { '' }
   # Odalarda izlenecek yollar
   $guides = ' --guide yollar\bolum1.json'
-  if ((Test-Path 'yollar\bolum2.json') -and (Test-Path 'runs\yollar2.json') -and $paths) {
-    # 2. bolum, 1. bolumun odalarindan sonra sirayla acilir
-    $route += ',2:start,2:0,2:1,2:d0,2:d7,2:d8,2:d3,2:d3#2,2:d2,2:d0#2,2:1#2,2:0#2,2:3x,2:3,2:4,2:5,2:6,2:7,2:8,2:9,2:10,2:2,2:11,2:12b,2:12,2:13,2:end_0,2:end_1,2:end_2,2:end_3,2:end_4,2:end_3b,2:end_5,2:end_6,bitis'
-    $paths += ' 2:runs\yollar2.json'
-    $guides += ' yollar\bolum2.json'
+  if ($Chapter2) {
+    # Bolumler ayri ogrenilir, sonra tek modelde birlestirilir
+    $route = '2:start,2:0,2:1,2:d0,2:d7,2:d8,2:d3,2:d3#2,2:d2,2:d0#2,2:1#2,2:0#2,2:3x,2:3,2:4,2:5,2:6,2:7,2:8,2:9,2:10,2:2,2:11,2:12b,2:12,2:13,2:end_0,2:end_1,2:end_2,2:end_3,2:end_4,2:end_3b,2:end_5,2:end_6,bitis'
+    $paths = if (Test-Path 'runs\yollar2.json') { ' --paths 2:runs\yollar2.json' } else { '' }
+    $guides = ' --guide yollar\bolum2.json'
   }
   @(
     '@echo off', 'title S301 egitim - kapatma', 'set PYTHONUTF8=1', "cd /d `"$root`"",
@@ -75,6 +76,7 @@ function Copy-Code($from) { if (Test-Path "$from\yollar") { New-Item -ItemType D
 $found = Select-String -Path runs\bolum1.log -Pattern 'acik_oda\s*\|\s*(\d+)' | Select-Object -Last 1
 if (-not $found) { throw 'Open room count not found in the log. Nothing was changed.' }
 $legs = $found.Matches[0].Groups[1].Value
+if ($Chapter2) { $legs = 1 }
 if ($Rooms) { $legs = $Rooms }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $old = Join-Path $root "onceki-$stamp"
