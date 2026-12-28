@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import json
+import re
 import sys
 import time
 from collections import Counter
@@ -14,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from .client import BASE_PORT, FPS, GameClient, GameError
-from .env import CelesteEnv, EnvConfig, Reward
+from .env import CelesteEnv, EnvConfig, Reward, playable
 from .navigation import TILE, distance_field
 
 
@@ -43,23 +44,27 @@ def make_env(cfg: EnvConfig, fake: bool):
     return build
 
 
-def load_paths(file: Path | None) -> dict[str, dict]:
-    """`search` komutunun yazdığı yolları okur."""
-    return json.loads(file.read_text(encoding="utf-8")) if file else {}
+def load_paths(files: list[str] | None) -> dict[str, dict]:
+    """`search` komutunun yazdığı yolları okur. "2:dosya", o dosyadaki odaların 2. bölümden olduğunu söyler."""
+    paths = {}
+    for file in files or []:
+        area, name = re.fullmatch(r"(\d+:)?(.+)", str(file)).groups()
+        found = json.loads(Path(name).read_text(encoding="utf-8"))
+        paths |= {room if ":" in room else f"{area or ''}{room}": path for room, path in found.items()}
+    return paths
 
 
 def load_guides(file: Path | None, area: int) -> dict[str, list]:
-    """Videodan çıkarılan yolları okur. Bir odadan ikinci geçiş rotadaki gibi "0#2" adını alır."""
+    """Videodan çıkarılan yolları okur, odaları rotadaki gibi adlandırır: ikinci geçiş "0#2", başka bölüm "2:0"."""
     if not file:
         return {}
     data = json.loads(file.read_text(encoding="utf-8"))
-    if data["bolum"] != area:
-        raise SystemExit(f"{file} {data['bolum']}. bölümün yolu, istenen bölüm {area}")
+    prefix = "" if data["bolum"] == area else f"{data['bolum']}:"
     guides, seen = {}, Counter()
     for visit in data["ziyaretler"]:
         room = visit["oda"]
         seen[room] += 1
-        guides[room if seen[room] == 1 else f"{room}#{seen[room]}"] = visit["noktalar"]
+        guides[prefix + (room if seen[room] == 1 else f"{room}#{seen[room]}")] = visit["noktalar"]
     return guides
 
 
@@ -231,7 +236,8 @@ def find_path(args) -> None:
 
     stay_awake()
     route = args.route.split(",")
-    for leg, room in enumerate(route[:-1]):
+    for leg in playable(route):
+        room = route[leg]
         if args.rooms and room not in args.rooms.split(","):
             continue
         # Rotanın önceki odası, oyuncunun hangi kapıdan girdiğini belirler
@@ -306,7 +312,9 @@ def main() -> None:
     p.add_argument("--hold", type=float, default=0.5,
                    help="hareketli bloklu odada o denemelerin bu kadarı odanın başından başlar, "
                         "model bindiği blokta rastgele bir süre bekletilir. 0 kapatır")
-    p.add_argument("--paths", type=Path, help="gösterilen yolların JSON dosyası, içeriden başlayan denemeler bunları da kullanır")
+    p.add_argument("--paths", nargs="+", metavar="DOSYA",
+                   help="gösterilen yolların JSON dosyaları, içeriden başlayan denemeler bunları da kullanır. "
+                        "Başka bölümünki 2:dosya diye yazılır")
     p.add_argument("--dash-cost", type=float, default=0.3,
                    help="öğrenilmemiş odada yerden atılmanın bedeli, 0 kapatır")
     p.add_argument("--leap", type=float, default=0.8,

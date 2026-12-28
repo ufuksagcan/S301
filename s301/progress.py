@@ -9,6 +9,8 @@ from pathlib import Path
 import numpy as np
 from stable_baselines3.common.callbacks import BaseCallback
 
+from .env import playable
+
 WINDOW = 100
 HEALTHY = 0.85  # öğrenilmiş odaların hepsi bu başarıdayken model "sağlam" diye saklanır
 BROKEN = 0.3  # öğrenilmiş bir oda bunun altına düşerse bozulmuş sayılır
@@ -33,7 +35,8 @@ class Progress(BaseCallback):
                  out: Path | None = None):
         super().__init__()
         self.out = out
-        self.route, self.unlock, self.legs, self.patience = route, unlock, legs, patience
+        self.rooms = [route[i] for i in playable(route)]
+        self.unlock, self.legs, self.patience = unlock, legs, patience
 
     def _on_training_start(self) -> None:
         self.opened = self.num_timesteps
@@ -91,15 +94,15 @@ class Progress(BaseCallback):
             return
         self.logger.record("rota/acik_oda", self.legs)
         self._protect()
-        newest = self.route[self.legs - 1]
+        newest = self.rooms[self.legs - 1]
         learned = self._learned(newest)
-        waiting = sum(not self._learned(room) for room in self.route[:self.legs])
+        waiting = sum(not self._learned(room) for room in self.rooms[:self.legs])
         stuck = self.num_timesteps - self.opened >= self.patience and waiting < STUCK_LIMIT
-        if (learned or stuck) and self.legs < len(self.route) - 1:
+        if (learned or stuck) and self.legs < len(self.rooms):
             self.legs += 1
             self.opened = self.num_timesteps
             why = "öğrenildi" if learned else "geçilemedi, sonra yine denenecek"
-            print(f"{newest} odası {why}, {self.route[self.legs - 1]} odası açıldı ({self.num_timesteps} adım)")
+            print(f"{newest} odası {why}, {self.rooms[self.legs - 1]} odası açıldı ({self.num_timesteps} adım)")
         self._share()
 
     def _solved(self, room: str) -> int:
@@ -115,7 +118,7 @@ class Progress(BaseCallback):
     def _protect(self) -> None:
         policy, now = self.model.policy, self.num_timesteps
         # Yeni öğrenilen oda bir süre bu sınırın altında kalır, eski odaların saklanmasını engellemesin
-        rooms = frozenset(r for r in self.route[:self.legs]
+        rooms = frozenset(r for r in self.rooms[:self.legs]
                           if self._learned(r) and len(self.recent[r]) == WINDOW and self._rate(r) >= HEALTHY)
         known = self.healthy[0] if self.healthy else frozenset()
         if rooms and rooms >= known:
@@ -136,11 +139,15 @@ class Progress(BaseCallback):
 
     def _share(self) -> None:
         if self.unlock is not None:
-            open_rooms = self.route[:self.legs]
+            open_rooms = self.rooms[:self.legs]
             learned = [self._learned(room) for room in open_rooms]
             # Öğrenilmiş odalar çoğaldıkça denemelerin çoğunu almasın. Başarısı biraz düşen oda yine sık oynanır
-            weights = [(1.15 if done else 1.25) - self._rate(room) for room, done in zip(open_rooms, learned)]
-            self.training_env.env_method("set_legs", weights, learned)
+            weights = np.array([(1.15 if done else 1.25) - self._rate(room) for room, done in zip(open_rooms, learned)])
+            known = np.array(learned)
+            if known.any() and not known.all():
+                # Oda sayısı arttıkça öğrenilmişler denemelerin en çok yarısını alır
+                weights[known] *= min(1, weights[~known].sum() / weights[known].sum())
+            self.training_env.env_method("set_legs", weights.tolist(), learned)
 
     def _learned(self, room: str) -> bool:
         """Oda bir kez öğrenilince, başarısı belirgin düşmedikçe öğrenilmiş sayılır."""

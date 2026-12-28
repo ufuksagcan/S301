@@ -671,7 +671,7 @@ def test_search_finds_a_path_that_training_practises_backwards(tmp_path):
     assert best
     save(tmp_path / "yollar.json", "6", best, start)
     save(tmp_path / "yollar.json", "5", best, start)
-    paths = load_paths(tmp_path / "yollar.json")
+    paths = load_paths([tmp_path / "yollar.json"])
     assert set(paths) == {"5", "6"}
 
     env = make(port, route=["6", "7"], start_jitter=0, explore=1.0, paths={"6": paths["6"]})
@@ -778,6 +778,26 @@ def test_shown_ways_are_read_visit_by_visit(tmp_path):
     file.write_text('{"bolum": 2, "ziyaretler": [{"oda": "0", "noktalar": [[1, 2]]}, {"oda": "1", "noktalar": [[3, 4]]},'
                     '{"oda": "0", "noktalar": [[5, 6]]}]}', encoding="utf-8")
     assert load_guides(file, 2) == {"0": [[1, 2]], "1": [[3, 4]], "0#2": [[5, 6]]}
-    with pytest.raises(SystemExit):
-        load_guides(file, 1)
+    assert set(load_guides(file, 1)) == {"2:0", "2:1", "2:0#2"}
     assert load_guides(None, 1) == {}
+
+
+def test_one_route_covers_several_chapters(port, tmp_path):
+    from s301.__main__ import load_paths
+
+    env = make(port, route=["1", "7", c.FINISH, "2:5", "2:6"], start_jitter=0)
+    opened, reset = [], env.game.reset
+    env.game.reset = lambda *a: opened.append((a[0], a[2], a[6])) or reset(*a)
+    assert env.legs == [0, 1, 3]
+    env.set_legs([0.0, 0.0, 1.0], [True, True, False])
+    env.reset(seed=0)
+    assert opened == [(2, "5", [])] and env.learned is False  # önceki bölümün odaları geçilmiş sayılmaz
+    done = False
+    while not done:
+        *_, done, _, info = env.step([2, 0, 0, 0, 0])
+    assert info["is_success"] and info["room"] == "2:5"
+    env.close()
+
+    (tmp_path / "a.json").write_text('{"5": 1}', encoding="utf-8")
+    (tmp_path / "b.json").write_text('{"5": 2}', encoding="utf-8")
+    assert load_paths([str(tmp_path / "a.json"), f"2:{tmp_path / 'b.json'}"]) == {"5": 1, "2:5": 2}

@@ -73,7 +73,8 @@ class Worker:
     def __init__(self, cfg: EnvConfig, leg: int, found: Search, seed: int):
         self.env, self.found = CelesteEnv(cfg), found
         self.rng = np.random.default_rng(seed)
-        self.env.set_legs([float(i == leg) for i in range(len(cfg.route) - 1)], [False] * (len(cfg.route) - 1))
+        legs = self.env.legs
+        self.env.set_legs([float(i == leg) for i in legs], [False] * len(legs))
         self.env.reset(seed=seed)
         self.room = room_of(cfg.route[leg])
         self.start = self.env._starts[cfg.route[leg]][0]

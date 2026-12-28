@@ -166,16 +166,6 @@ public sealed class Runner {
     /// Binlerce kısa denemede o temizlik zamanın büyük kısmını alıyor.
     /// </summary>
     private static void Reload(Level level, Session session) {
-        if (level.Completed) {
-            // Bölüm bitmişti: başlayan bitiş sahnesi yeni denemeye taşınmasın
-            level.Completed = false;
-            level.EndCutscene();
-        }
-        if (level.SkippingCutscene) {
-            level.SkippingCutscene = false;
-            new DynamicData(typeof(Level), level).Set("skipCoroutine", null);
-        }
-        level.InCutscene = false;
         level.Session = session;
         SaveData.Instance.StartSession(session);
         Glitch.Value = 0f;
@@ -193,6 +183,10 @@ public sealed class Runner {
         level.Tracker.GetEntity<Player>()?.RemoveSelf();
         level.Entities.UpdateLists();
         level.UnloadLevel();
+        // Başlayan sahne yeni denemeye taşınmasın. Yukarıdaki UpdateLists de sahne başlatabilir, bu yüzden odadan
+        // sonra sıfırlanır: silinmiş bir sahneyi geçmeye çalışmak oyunu çökertir
+        level.Completed = level.InCutscene = level.SkippingCutscene = false;
+        new DynamicData(typeof(Level), level).Set("skipCoroutine", null);
         level.LoadLevel(Player.IntroTypes.Respawn);
         if (level.Entities.FindFirst<WindController>() is { } wind) wind.SnapWind();
         else level.Wind = Vector2.Zero;

@@ -42,6 +42,7 @@ class Reward:
 
 @dataclass
 class EnvConfig:
+    # Başka bölümün odası "2:start" diye yazılır, rota "...,end,bitis,2:start,2:0,..." diye sürer
     # Aynı odadan ikinci geçiş "0#2" diye yazılır. "d3,d3#2": hedef oda değil, rüya bloklarını açan aynadır
     route: list[str] = field(default_factory=lambda: ["1", "2"])
     area: int = 1  # 1 = Forsaken City
@@ -80,7 +81,8 @@ class CelesteEnv(gym.Env):
         self._places: dict[str, dict[int, list[list]]] = {}  # oda -> odanın içindeki başlangıçlar
         self._results: dict[str, dict[int, tuple[float, float]]] = {}  # oda -> uzaklık bandı -> (bitirme, deneme)
         self._begun: int | None = None  # içeriden başlanan uzaklık bandı
-        self._leg_odds: np.ndarray | None = None  # None: bütün odalar eşit
+        self.legs = playable(self.cfg.route)
+        self._leg_odds: np.ndarray | None = None  # self.legs sırasıyla. None: bütün odalar eşit
         self._learned: list[bool] = []  # öğrenilen odalarda keşif ödülü verilmez
         self._visits: dict[str, dict[tuple, int]] = {}
         self._carriers: set[str] = set()  # hareketli bir bloğa binilmiş odalar
@@ -90,7 +92,7 @@ class CelesteEnv(gym.Env):
         super().reset(seed=seed)
         self.leg = 0 if self.cfg.chain else self._pick_leg()
         # Ödül düzeni deneme ortasında değişmesin diye baştan seçilir. None: odalar açılıp kapanmıyor
-        self.learned = None if self._leg_odds is None else self._learned[self.leg]
+        self.learned = None if self._leg_odds is None else self._learned[self.legs.index(self.leg)]
         name = self.cfg.route[self.leg]
         pos, speed, keys = None, (0.0, 0.0), []
         inside = self._places.get(name) if not self.learned else None
@@ -136,9 +138,11 @@ class CelesteEnv(gym.Env):
 
     def _open(self, pos=None, speed=(0.0, 0.0)) -> tuple[c.Room, c.State]:
         """Sıradaki odayı, oyuncu rotanın önceki odalarından geçmiş gibi açar."""
-        passed = [room_of(entry) for entry in self.cfg.route[:self.leg + 1]]
+        route = self.cfg.route[:self.leg + 1]
+        area = area_of(route[-1], self.cfg.area)
+        passed = [room_of(e) for e in route if e != c.FINISH and area_of(e, self.cfg.area) == area]
         dream = any(a == b for a, b in zip(passed, passed[1:]))
-        return self.game.reset(self.cfg.area, self.cfg.mode, passed[-1], pos, speed, dream, passed[:-1])
+        return self.game.reset(area, self.cfg.mode, passed[-1], pos, speed, dream, passed[:-1])
 
     def _reached(self, s: c.State) -> bool:
         """Oyuncu sıradaki hedefe vardı mı? Hedef aynı odaysa aranan, aynayı kırıp rüya atılmasını kazanmaktır."""
@@ -148,7 +152,7 @@ class CelesteEnv(gym.Env):
         return s.dream if room_of(entry) == room_of(target) else s.room == room_of(target)
 
     def set_legs(self, weights: list[float], learned: list[bool]) -> None:
-        """Rotanın ilk odalarının ne sıklıkla çalışılacağı. Listede olmayan odalar kapalıdır."""
+        """Rotanın oynanabilen ilk odalarının ne sıklıkla çalışılacağı. Listede olmayan odalar kapalıdır."""
         self._leg_odds = np.array(weights) / sum(weights)
         self._learned = learned
 
@@ -251,8 +255,8 @@ class CelesteEnv(gym.Env):
 
     def _pick_leg(self) -> int:
         if self._leg_odds is None:
-            return int(self.np_random.integers(len(self.cfg.route) - 1))
-        return int(self.np_random.choice(len(self._leg_odds), p=self._leg_odds))
+            return int(self.np_random.choice(self.legs))
+        return self.legs[self.np_random.choice(len(self._leg_odds), p=self._leg_odds)]
 
     def step(self, action):
         cfg, rw = self.cfg, self.cfg.reward
@@ -287,7 +291,7 @@ class CelesteEnv(gym.Env):
             done = True
         elif reached:
             reward += rw.finish + rw.tile * before
-            if cfg.chain and self.leg + 2 < len(cfg.route):
+            if cfg.chain and self.leg + 2 < len(cfg.route) and cfg.route[self.leg + 1] != c.FINISH:
                 self.leg += 1
                 self.room_frames = 0
                 self.goals, self.earned = s.goals, 0.0
@@ -408,7 +412,7 @@ class CelesteEnv(gym.Env):
 
     def _entry(self, room: c.Room) -> tuple[float, float] | None:
         """Oyuncunun önceki odadan gelince doğacağı nokta: o odaya en yakın doğuş yeri."""
-        if self.leg == 0:
+        if self.leg == 0 or self.cfg.route[self.leg - 1] == c.FINISH:
             return None
         guide = self.cfg.guides.get(self.cfg.route[self.leg])
         if room_of(self.cfg.route[self.leg - 1]) == room.name:
@@ -487,8 +491,18 @@ def window(a: np.ndarray, r0: int, c0: int, fill) -> np.ndarray:
 
 
 def room_of(entry: str) -> str:
-    """Rotadaki yazının oda adı: "0#2" -> "0"."""
-    return entry.split("#")[0]
+    """Rotadaki yazının oda adı: "2:0#2" -> "0"."""
+    return entry.split(":")[-1].split("#")[0]
+
+
+def area_of(entry: str, default: int) -> int:
+    """Rotadaki yazının bölümü: "2:0#2" -> 2."""
+    return int(entry.split(":")[0]) if ":" in entry else default
+
+
+def playable(route: list[str]) -> list[int]:
+    """Rotada bir odadan sonrakine geçilen yerler. Bölüm bitişinden sonrakine oynanarak geçilmez."""
+    return [i for i, entry in enumerate(route[:-1]) if entry != c.FINISH]
 
 
 def action_of(bits: int) -> np.ndarray:
