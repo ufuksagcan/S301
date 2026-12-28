@@ -1,14 +1,14 @@
 # Installs one tested version and continues training. Needs internet only for the first step.
 $ErrorActionPreference = 'Stop'
-$commit = '6051187d99f05d99bf3e6449732e04b8e569313b'
+$commit = 'd62040675b9772f1a0cfdd345f54abf193ed1fb8'
 $base = "https://raw.githubusercontent.com/ufuksagcan/S301/$commit"
 $root = Join-Path $HOME 'Downloads\s301-test\s301-test'
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Celeste'
 $dll = Join-Path $game 'Mods\S301Bridge\bin\S301Bridge.dll'
 $files = @{
-  's301/__main__.py'       = 'c77e7821b4ed519fedb230b9cc42218d9fafc37b228b6e15873d92314d8f0718'
+  's301/__main__.py'       = '05314eb8fcc9c6531a7a602d1a7ac62b502b9028c23261a1a42f331a9eddd9dd'
   's301/client.py'         = '988776a5a2d270152eb1ca47f8860034a7a453b05874d336fc572c80e082351b'
-  's301/env.py'            = 'a7b3582cd37a94da3d6ad68653c6711d8418255c278d71a8724b21306d4d2189'
+  's301/env.py'            = '50004d025d998be12ad1b7b7edf93b613e60389266a7e9d2309a5992e75a1f6d'
   's301/fake_game.py'      = 'dbad72a7a3acbb4279d08ae5b263f4e539ccfce35604b788d2515fef18632d86'
   's301/launch.py'         = '4fba862e621a37062a480f7432ba40e9fb8a0ac047dd0966d6f51c9692b4abdd'
   's301/model.py'          = 'b5f89c79391bf9f8924a1bc81c37535eb4e98984c61f7c3df42589dbe98072e9'
@@ -30,7 +30,7 @@ function Start-Training($resume, $legs) {
   $bat = Join-Path $root 'egitim.bat'
   $route = '1,2,3,4,3b,5,6,6a,6b,6c,7,8,8b,9,9b,10a,11,12,12a,end'
   @(
-    '@echo off', 'title S301 egitim - kapatma', "cd /d `"$root`"",
+    '@echo off', 'title S301 egitim - kapatma', 'set PYTHONUTF8=1', "cd /d `"$root`"",
     ".venv\Scripts\python -u -m s301 train --route $route --unlock 0.7 --legs $legs --explore 0.5 --entropy 0.02 --envs 8 --steps 30000000 --threads 8 --port 33021 --resume `"$resume`" --out runs\bolum1 --launch `"$game\Celeste.exe`" > runs\bolum1.log 2> runs\bolum1.err.log"
   ) | Set-Content $bat -Encoding Default
   Start-Process $bat -WindowStyle Minimized
