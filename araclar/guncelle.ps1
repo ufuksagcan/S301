@@ -4,21 +4,21 @@
 param([string]$Checkpoint = '', [int]$Rooms = 0)
 $ErrorActionPreference = 'Stop'
 if ($Checkpoint) { $Checkpoint = (Resolve-Path $Checkpoint).Path }
-$commit = 'b0dceb3c37a1370850614c584174543e6d45e6b1'
+$commit = '03387966dfc838a780a2cd4d8a65095b30f664f3'
 $base = "https://raw.githubusercontent.com/ufuksagcan/S301/$commit"
 $root = Join-Path $HOME 'Downloads\s301-test\s301-test'
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Celeste'
 $dll = Join-Path $game 'Mods\S301Bridge\bin\S301Bridge.dll'
 $files = @{
-  's301/__main__.py'       = 'ebe1200f424f42ecfc4968ba7961223ba7f693a7a02d9a2a3b7e8f9ec41721d5'
-  's301/client.py'         = '4a4808e34ec32f3ffce60a727b6c0cd3ea9d46f5bc8a562bf1e2ca175dd1799c'
-  's301/env.py'            = '552b871290cd6bba15b8d6858c5ca540bb0f7c54a8fba8c6bcd9c73fc530e97a'
-  's301/fake_game.py'      = '045593cdfa127aa4d135b9f4f32eff9925a1445835e499dc527f99e72d949ab2'
+  's301/__main__.py'       = 'd03d85071bdd3f7b7d914725497dc7b92304e18acdef74adf0409d55ac94d3f4'
+  's301/client.py'         = '1b0ab0ce91b442a783297fe06ef9b3d33c898f1ccbf2a135ced70783e568309b'
+  's301/env.py'            = '4ff458eafc495a0e8652641f5f247b36457323063d2d7a11aca2c1e81fce3003'
+  's301/fake_game.py'      = 'b3d14a2148aca0a02346e518b889e8e343e79cc4c6d2aa5df038986fb96d5b09'
   's301/launch.py'         = 'd19a8b4fd97c56e02011361af92fb287fea1889277df187be5afca7ee200600a'
   's301/model.py'          = 'b5f89c79391bf9f8924a1bc81c37535eb4e98984c61f7c3df42589dbe98072e9'
   's301/navigation.py'     = '6ca32dac534df048003e727d10270df1d862d70d799aac2e33183b2b71131246'
-  's301/progress.py'       = '627fc3f551131a80656096f016bd83cc255d5ecc108a6b5a1ccfcc7967360e22'
-  'mod/bin/S301Bridge.dll' = 'a837b88e28bf7cd64f9a2f254048e3c56f1fc7c554d1f1c037da6ede247f8bb1'
+  's301/progress.py'       = 'c16e53d008a47146f611bd0803b063956a95f679484a59447657a0c8f2e01c46'
+  'mod/bin/S301Bridge.dll' = 'f311dbefac9b4d4ff9004cdbe6e1123198b59defa13b3dc36464aa04b578ce37'
 }
 Set-Location $root
 $new = Join-Path $root "indirilen-$($commit.Substring(0,7))"
