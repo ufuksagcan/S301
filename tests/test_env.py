@@ -198,26 +198,30 @@ def test_some_tries_start_inside_the_room(port):
     env = make(port, route=["2", "3"], start_jitter=0, explore=1.0)
     env.reset(seed=0)
     assert env.from_start  # odanın haritası ilk denemede öğrenilir
-    xs = set()
+    xs, ys = set(), set()
     for _ in range(40):
         env.reset()
         assert not env.from_start and not env.state.dead
-        env.step([0, 0, 0, 0, 0])
-        assert env.state.ground and not env.state.dead
+        assert not env.room_frames and not env.game.step(0, 1).dead
         xs.add(env.state.x)
-    assert len(xs) > 5
+        ys.add(env.state.y)
+    assert len(xs) > 5 and len(ys) > 5  # havadan da başlar
     env.close()
 
 
 def test_starts_move_to_places_not_mastered_yet(port):
     env = make(port, route=["2", "3"], explore=1.0)
     env.reset(seed=0)
-    easy, open_, *hard = env._ground["2"]
-    easy[2:], open_[2:] = [500, 500], [5, 10]
-    for point in hard:
-        point[2:] = [0, 500]
-    picks = [env._pick_ground("2") for _ in range(100)]
-    assert picks.count(tuple(open_[:2])) > max(picks.count(tuple(p[:2])) for p in [easy, *hard])
+    bands = sorted(env._places["2"])
+    easy, open_, *hard = bands
+    env._results["2"] = {easy: (50, 50), open_: (15, 30), **{b: (0, 50) for b in hard}}
+    picks = [env._pick_inside("2") and env._begun for _ in range(100)]
+    assert picks.count(open_) > 3 * max(picks.count(b) for b in [easy, *hard])
+    for _ in range(100):
+        env._begun = open_
+        env._remember(True)
+    won, tried = env._results["2"][open_]
+    assert won / tried > 0.95  # yeni sonuçlar eskilerin yerini alır
     env.close()
 
 
@@ -530,3 +534,12 @@ def test_training_returns_to_the_healthy_model_when_a_room_breaks(tmp_path):
     assert not torch.equal(net.weight, good)  # toparlanması için süre tanınır
     after(1000 + BROKEN_STEPS, 0.0)
     assert torch.equal(net.weight, good) and p._learned("b") and not p.recent["b"]
+
+
+def test_log_shows_how_far_from_the_exit_a_room_is_solved():
+    from s301.progress import Progress
+
+    p = Progress(["a", "b"])
+    p._init_callback()
+    p.inside["a"].extend([(d, d < 12) for d in range(30)] * 10)
+    assert p._solved("a") == 10

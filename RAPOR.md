@@ -1,12 +1,12 @@
 # Eğitim raporu
 
-Son güncelleme: 28 Aralık 2026, 12.00 (Türkiye saati). Eğitim sürüyor.
+Son güncelleme: 28 Aralık 2026, 12.25 (Türkiye saati). Eğitim sürüyor.
 
 Model Celeste'nin 1. bölümünü (Forsaken City, A yüzü) sıfırdan, deneme yanılmayla öğreniyor. İnsan kaydı ya da TAS kullanılmıyor.
 
 ## Özet
 
-- 20 odalık rotanın ilk 15 odası öğrenildi. `6` sonradan bozuldu, `6a` da düşüyor. `10a` ve `11` odalarını baştan bitiren henüz yok, `12` bir kez bitirildi.
+- 20 odalık rotanın ilk 15 odası öğrenildi, 33,9 milyon adımda başarıları %86-100. `6` ve `6a` bozulup toparlandı. `10a` ve `11` odalarını baştan bitiren henüz yok, `12` bir kez bitirildi.
 - Rastgelelik kapalıyken ölçülen ilk 10 odada 400 denemenin 400'ü bitti.
 - Süreler oda oda ölçüldü. Bölüm henüz baştan sona tek seferde oynanmadı.
 
@@ -68,9 +68,11 @@ Hepsi aynı anda değiştiği için her birinin payı bilinmiyor.
 
 **Eski odalar birden düştü.** 20,7 milyon adımda 6. oda %0'a, 5. oda %53'e indi, 5. oda sonra toparlandı. Olası neden çok büyük güncelleme adımları ve aynı anda üç öğrenilmemiş odanın açık olması. Sağlam bir kayda dönüldü, güncelleme büyüklüğüne ve öğrenilmemiş oda sayısına sınır kondu. 31,1 milyon adımda 6. oda yeniden %0'a düştü. Neden bulundu: model bu odada da çıkış yerine, yolun hemen yanındaki açıklıktan komşu odaya kaçmayı öğrenmişti, 20 denemenin 16'sında böyle oldu. Bozulan oda uzun süre toparlanmazsa eğitimi sağlam modele döndüren bir koruma yazıldı, gerçek oyunda henüz çalıştırılmadı.
 
-**Odadan kaçmak bedavaydı.** 10a odasında 48 denemenin 48'inde model atılıp alttaki boşluktan önceki odaya geri çıktı. Ölmek puan kaybettiriyordu, rotadan çıkmak kaybettirmiyordu. Artık geri çıkmak ve süreyi doldurmak da ölmek gibi sayılıyor. Etkisi gerçek oyunda henüz ölçülmedi.
+**Odadan kaçmak bedavaydı.** 10a odasında 48 denemenin 48'inde model atılıp alttaki boşluktan önceki odaya geri çıktı. Ölmek puan kaybettiriyordu, rotadan çıkmak kaybettirmiyordu. Artık geri çıkmak ve süreyi doldurmak da ölmek gibi sayılıyor. Bu cezadan sonra 10a'da 20 denemenin hiçbirinde kaçmadı, bozulan 6. oda da %0'dan %86'ya döndü.
 
 **Atılma hakkı erken harcanıyordu.** 10a'da ilk atılma ortanca 4. karede ve yerdeyken geliyordu. Yalnızca havada zamanında atılarak geçilen bir deneme odası yapıldı. Orada öğrenilmemiş odadaki her atılmaya 0,3 puan bedel koymak, 120 bin adım sonundaki başarıyı iki tekrarda %0 ve %2'den %70 ve %91'e çıkardı. İki ek tekrarda %58 ve %68 oldu. 0,15 puan bedelde ise %32 ve %35'te kaldı. Atılma tuşunu bir süre kilitlemek denendi, belirgin bir yararı görülmedi. Bedelin etkisi gerçek oyunda henüz ölçülmedi.
+
+**Odaların ortası hiç çalışılmıyordu.** 10a, 11 ve 12 baştan 20'şer denemede hiç bitmedi. Çıkışa yakın zeminlerden başlatınca ise neredeyse hep bitti (6'da 6, 69'da 65, 36'da 36). Oda içi denemeler yalnızca ayakta durulan yerlerden başlıyordu, zor kısımlar ise havada ve duvarda. Havadan başlatınca bazen geçilen ara noktalar bulundu: 10a'da çıkışa 20-24, 11'de 30-49 karo kala. Yeni sürüm bu noktalardan başlatıp geriye doğru ilerliyor. Etkisi henüz ölçülmedi.
 
 **Eğitim yavaştı.** Eğitim gizli pencerede başlatılınca Windows onu çok yavaş çalıştırıyordu. Küçültülmüş pencereye geçince hız saniyede yaklaşık 290 adımdan 890'a, sonraki düzeltmelerle 1450'ye çıktı. Gece çalışan sürümde yeniden 407'ye düştü. Büyük olasılıkla Windows'un güç tasarrufu: ayrı bir ölçümde aynı hesabı 7-8 kat yavaşlattı. Eğitim artık bu ayarı kendisi için kapatıyor, hız 1320'ye döndü.
 

@@ -15,6 +15,7 @@ GRID = 21  # modelin gördüğü kare alanın kenarı, karo cinsinden
 CHANNELS = c.KINDS  # her nesne türü bir kanaldır, bkz. client.py
 STATES = (3, 4, 5, 7, 9, 10, 19)  # yüzme, balonda, kırmızı balonda, fırlatılmış, rüya bloğunda, zirve fırlatması, uçuş
 VEC = 33 + len(STATES)
+BAND = 3  # içeriden başlangıçlar çıkışa uzaklıklarına göre bu kadar karoluk bantlara ayrılır
 HOLD_STEPS = 11  # en uzun bekletme, hareket sayısı. 0,73 sn: blok 0,1 sn bekleyip 0,5 sn hızlanıyor
 
 
@@ -41,7 +42,7 @@ class EnvConfig:
     frames_per_action: int = 4
     max_frames: int = 900  # oda başına
     start_jitter: int = 12  # başlangıcı en çok kaç piksel kaydıralım
-    explore: float = 0.0  # öğrenilmemiş odada denemelerin bu kadarı odanın içindeki bir zeminden başlar
+    explore: float = 0.0  # öğrenilmemiş odada denemelerin bu kadarı odanın içindeki bir yerden başlar
     hold: float = 0.0  # o denemelerin bu kadarı odanın başından başlar, model bindiği blokta bekletilir
     chain: bool = False  # True: rotayı tek seferde oyna, False: her deneme tek oda
     reward: Reward = field(default_factory=Reward)
@@ -65,8 +66,9 @@ class CelesteEnv(gym.Env):
         )
         self._fields: dict[tuple[str, str], np.ndarray] = {}
         self._starts: dict[str, list[tuple[float, float]]] = {}
-        self._ground: dict[str, list[list]] = {}
-        self._begun: list | None = None  # içinden başlanan yer, `_ground` listesinin bir satırı
+        self._places: dict[str, dict[int, list[list]]] = {}  # oda -> odanın içindeki başlangıçlar
+        self._results: dict[str, dict[int, tuple[float, float]]] = {}  # oda -> uzaklık bandı -> (bitirme, deneme)
+        self._begun: int | None = None  # içeriden başlanan uzaklık bandı
         self._leg_odds: np.ndarray | None = None  # None: bütün odalar eşit
         self._learned: list[bool] = []  # öğrenilen odalarda keşif ödülü verilmez
         self._visits: dict[str, dict[tuple, int]] = {}
@@ -79,18 +81,18 @@ class CelesteEnv(gym.Env):
         # Ödül düzeni deneme ortasında değişmesin diye baştan seçilir. None: odalar açılıp kapanmıyor
         self.learned = None if self._leg_odds is None else self._learned[self.leg]
         name = self.cfg.route[self.leg]
-        pos = None
-        grounds = self._ground.get(name) if not self.learned else None
-        self.from_start = not (grounds and self.np_random.random() < self.cfg.explore)
+        pos, speed = None, (0.0, 0.0)
+        inside = self._places.get(name) if not self.learned else None
+        self.from_start = not (inside and self.np_random.random() < self.cfg.explore)
         self._begun = None
         # Blokta bekletilen denemeler modelin kendi başarısı değildir, from_start sayılmazlar
         self.holding = not self.from_start and name in self._carriers and self.cfg.hold > 0
         if not self.from_start and not (self.holding and self.np_random.random() < self.cfg.hold):
-            pos = self._pick_ground(name)
+            pos, speed = self._pick_inside(name)
         elif name in self._starts:
             starts = self._starts[name]
             pos = starts[self.np_random.integers(len(starts))]
-        room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, pos)
+        room, self.state = self.game.reset(self.cfg.area, self.cfg.mode, name, pos, speed)
         if self.from_start and name not in self._starts:
             entry = self._entry(room)
             if entry and abs(entry[0] - self.state.x) + abs(entry[1] - self.state.y) > TILE:
@@ -98,7 +100,7 @@ class CelesteEnv(gym.Env):
         self._enter(room)
         if name not in self._starts and self.from_start:
             self._starts[name] = self._find_starts(room)
-            self._ground[name] = self._grounds() if self.cfg.explore else []
+            self._places[name] = self._inside() if self.cfg.explore else {}
         self._seen: set[tuple] = set()
         self._novelty()  # başlangıç karosu ödül getirmez
         self.rode = False
@@ -220,13 +222,12 @@ class CelesteEnv(gym.Env):
             self.dist = self._distance()
             reward += rw.tile * (before - self.dist) + self._novelty() + self._goal()
 
-        if self._begun and done:
-            self._begun[2] += success
-            self._begun[3] += 1
+        if self._begun is not None and done:
+            self._remember(success)
         info = {
             "is_success": success, "frames": self.frames, "room": self.cfg.route[self.leg],
             "dead": s.dead, "from_start": self.from_start, "dist": self.dist,
-            "no_dash": s.dead and s.dashes == 0,
+            "no_dash": s.dead and s.dashes == 0, "begin": None if self._begun is None else self.begin,
         }
         return self._obs(), float(reward), done, False, info
 
@@ -260,27 +261,50 @@ class CelesteEnv(gym.Env):
             d = near.min()
         return float(d) if np.isfinite(d) else self.dist
 
-    def _grounds(self) -> list[list]:
-        """Odada çıkışa yolu olan, durulabilecek yerler: [x, y, bitirme, deneme]."""
+    def _inside(self) -> dict[int, list[list]]:
+        """Odada çıkışa yolu olan boş yerler, çıkışa uzaklık bandına göre: [zeminler, havadaki yerler].
+
+        Yalnızca zeminden başlatmak yetmiyor: iki zeminin arası uzun bir atlayışsa model aradaki
+        kısmı hiç göremiyor. Havadaki başlangıçlar bu boşluğu küçük adımlara böler.
+        """
         danger = np.zeros_like(self.solid)
         paint(danger, self.room.entities, c.HAZARD, self.room.x, self.room.y)
         blocks = np.zeros_like(self.solid)
         paint(blocks, self.room.entities, c.SOLID, self.room.x, self.room.y)
         free = ~self.solid & ~danger & ~blocks & np.isfinite(self.field)
-        # Hareketli blokların üstü de sayılır: oda yeni açıldığında yerlerindedirler
-        rows, cols = np.nonzero((self.floor | blocks)[2:] & free[1:-1] & free[:-2])
-        return [[self.room.x + k * TILE + 4, self.room.y + (r + 2) * TILE, 0, 0] for r, k in zip(rows, cols)]
+        # Hareketli blokların üstü de zemin sayılır: oda yeni açıldığında yerlerindedirler
+        floor = self.floor | blocks
+        bands: dict[int, list[list]] = {}
+        for r, k in zip(*np.nonzero(free[1:-1] & free[:-2] & ~danger[2:])):
+            standing = floor[r + 2, k]
+            place = self.room.x + k * TILE + 4, self.room.y + (r + 2) * TILE
+            bands.setdefault(int(self.field[r + 1, k] // BAND), [[], []])[0 if standing else 1].append(place)
+        return bands
 
-    def _pick_ground(self, name: str) -> tuple[float, float]:
-        """Bazen bitirilip bazen bitirilemeyen yerleri sık seçer.
+    def _pick_inside(self, name: str) -> tuple[tuple, tuple]:
+        """Yer ve hız seçer. Bazen bitirilip bazen bitirilemeyen uzaklıklar sık gelir.
 
         İlk başarılar çıkışın yanında gelir. Oralar öğrenildikçe çalışılan yerler odanın başına doğru kayar.
         """
-        points = self._ground[name]
-        rate = np.array([(won + 1) / (tried + 2) for *_, won, tried in points])
-        weights = rate * (1 - rate) + 0.02
-        self._begun = points[self.np_random.choice(len(points), p=weights / weights.sum())]
-        return self._begun[0], self._begun[1]
+        bands, results = self._places[name], self._results.setdefault(name, {})
+        names = sorted(bands)
+        won, tried = np.array([results.get(b, (0.0, 0.0)) for b in names]).T
+        rate = (won + 1) / (tried + 2)
+        weights = rate * (1 - rate) + 0.01
+        self._begun = names[self.np_random.choice(len(names), p=weights / weights.sum())]
+        standing, air = bands[self._begun]
+        places = standing if standing and (not air or self.np_random.random() < 0.5) else air
+        speed = (0.0, 0.0)
+        if places is air and self.np_random.random() < 0.5:
+            # Oralara oyunda zıplayarak ya da düşerek, hızla gelinir
+            speed = float(self.np_random.uniform(-90, 90)), float(self.np_random.uniform(-105, 105))
+        return places[self.np_random.integers(len(places))], speed
+
+    def _remember(self, success: bool) -> None:
+        """Denemenin sonucunu başladığı uzaklığa yazar. Model değiştikçe eski sonuçlar silinir gider."""
+        results = self._results[self.cfg.route[self.leg]]
+        won, tried = results.get(self._begun, (0.0, 0.0))
+        results[self._begun] = won * 0.97 + success, tried * 0.97 + 1
 
     def _entry(self, room: c.Room) -> tuple[float, float] | None:
         """Oyuncunun önceki odadan gelince doğacağı nokta: o odaya en yakın doğuş yeri."""

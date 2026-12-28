@@ -163,13 +163,13 @@ class FakeGame:
     def __init__(self):
         self.rooms = {n: FakeRoom(i, n, t) for i, (n, t) in enumerate(ROOMS.items())}
 
-    def reset(self, room: str, pos=None) -> None:
+    def reset(self, room: str, pos=None, speed=(0.0, 0.0)) -> None:
         if room not in self.rooms:
             raise ValueError(f"oda yok: {room}")
         self.room = self.rooms[room]
         x, y = pos or self.room.spawn
         self.x, self.y = x - W / 2, y - H  # sol üst köşe
-        self.vx = self.vy = 0.0
+        self.vx, self.vy = speed
         self.stamina, self.dashes, self.facing = 110.0, 1, 1
         self.ground, self.dead = True, False
         self.dash_time = self.var_jump = self.grace = 0.0
@@ -333,8 +333,8 @@ class FakeGame:
     def handle(self, line: str) -> list[dict]:
         cmd, *args = line.split()
         if cmd == "RESET":
-            _, _, room, x, y = args
-            self.reset(room, None if x == "-" else (float(x), float(y)))
+            _, _, room, x, y, vx, vy = args
+            self.reset(room, None if x == "-" else (float(x), float(y)), (float(vx), float(vy)))
             return [self.room_msg(), self.state_msg(0)]
         if cmd == "STEP":
             bits, frames = int(args[0]), int(args[1])

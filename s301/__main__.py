@@ -253,7 +253,7 @@ def main() -> None:
     p.add_argument("--same-death", type=float, default=0.5,
                    help="öğrenilmemiş odada hep aynı yerde ölmenin en büyük ek cezası, 0 kapatır")
     p.add_argument("--explore", type=float, default=0.5,
-                   help="öğrenilmemiş odada, odanın içindeki bir zeminden başlayan denemelerin oranı")
+                   help="öğrenilmemiş odada, odanın içindeki bir yerden başlayan denemelerin oranı")
 
     p.add_argument("--hold", type=float, default=0.5,
                    help="hareketli bloklu odada o denemelerin bu kadarı odanın başından başlar, "

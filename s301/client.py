@@ -2,7 +2,7 @@
 
 Protokol satır tabanlıdır. Python komut gönderir, oyun cevap verene kadar bekler:
 
-    RESET <bölüm> <taraf> <oda> <x|-> <y|->   -> room satırı, ardından state satırı
+    RESET <bölüm> <taraf> <oda> <x|-> <y|-> <vx> <vy> -> room satırı, ardından state satırı
     STEP <tuşlar> <kare>                       -> state satırı
     ROOM                                       -> room satırı
 
@@ -94,9 +94,10 @@ class GameClient:
         if hello["protocol"] != PROTOCOL:
             raise GameError(f"Mod protokolü {hello['protocol']}, beklenen {PROTOCOL}. Modu yeniden derle.")
 
-    def reset(self, area: int, mode: int, room: str, pos: tuple[float, float] | None = None) -> tuple[Room, State]:
+    def reset(self, area: int, mode: int, room: str, pos: tuple[float, float] | None = None,
+              speed: tuple[float, float] = (0.0, 0.0)) -> tuple[Room, State]:
         x, y = (f"{pos[0]:.3f}", f"{pos[1]:.3f}") if pos else ("-", "-")
-        self._send(f"RESET {area} {mode} {room} {x} {y}")
+        self._send(f"RESET {area} {mode} {room} {x} {y} {speed[0]:.1f} {speed[1]:.1f}")
         return self._room(), self._state()
 
     def step(self, buttons: int, frames: int) -> State:

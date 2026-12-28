@@ -28,6 +28,7 @@ public sealed class Runner {
     private AreaKey area;
     private string room;
     private Vector2? start;
+    private Vector2 startSpeed;
     private bool reloading;
     private KeyboardState keys;
     private readonly Stopwatch resetTime = new();
@@ -94,7 +95,8 @@ public sealed class Runner {
         string[] a = line.Split(' ');
         switch (a[0]) {
             case "RESET":
-                Reset(new AreaKey(Int(a[1]), (AreaMode) Int(a[2])), a[3], a[4] == "-" ? null : new Vector2(Float(a[4]), Float(a[5])));
+                Reset(new AreaKey(Int(a[1]), (AreaMode) Int(a[2])), a[3], a[4] == "-" ? null : new Vector2(Float(a[4]), Float(a[5])),
+                    new Vector2(Float(a[6]), Float(a[7])));
                 break;
             case "STEP":
                 if (Engine.Scene is not Level) throw new InvalidOperationException("önce RESET gerekli");
@@ -112,12 +114,13 @@ public sealed class Runner {
         }
     }
 
-    private void Reset(AreaKey key, string name, Vector2? pos) {
+    private void Reset(AreaKey key, string name, Vector2? pos, Vector2 speed) {
         MapData map = AreaData.Get(key)?.Mode[(int) key.Mode]?.MapData;
         LevelData data = map?.Get(name) ?? throw new InvalidOperationException("oda yok: " + name);
         area = key;
         room = name;
         start = pos;
+        startSpeed = speed;
         bits = done = waited = 0;
         phase = Phase.Resetting;
         resetTime.Restart();
@@ -193,7 +196,7 @@ public sealed class Runner {
         }
         if (start is { } pos) {
             player.Position = pos;
-            player.Speed = Vector2.Zero;
+            player.Speed = startSpeed;
         }
         phase = Phase.Idle;
         bridge.Send(RoomMessage(level));

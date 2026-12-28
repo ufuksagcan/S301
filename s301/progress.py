@@ -6,6 +6,7 @@ import copy
 from collections import defaultdict, deque
 from pathlib import Path
 
+import numpy as np
 from stable_baselines3.common.callbacks import BaseCallback
 
 WINDOW = 100
@@ -43,6 +44,7 @@ class Progress(BaseCallback):
         self.recent = defaultdict(lambda: deque(maxlen=WINDOW))
         self.wins: dict[str, int] = defaultdict(int)
         self.best: dict[str, int] = {}
+        self.inside = defaultdict(lambda: deque(maxlen=5 * WINDOW))  # içeriden başlayan denemeler: (uzaklık, bitti mi)
         self.no_dash = defaultdict(lambda: deque(maxlen=WINDOW))  # ölürken atılma hakkı bitmiş miydi
         self.learned: set[str] = set()
         self.healthy: tuple[frozenset, dict, dict] | None = None  # odalar, ağ, eniyileyici
@@ -50,9 +52,13 @@ class Progress(BaseCallback):
 
     def _on_step(self) -> bool:
         for info in self.locals["infos"]:
-            if "episode" not in info or not info["from_start"]:
+            if "episode" not in info:
                 continue
             room, won = info["room"], info["is_success"]
+            if info["begin"] is not None:
+                self.inside[room].append((info["begin"], won))
+            if not info["from_start"]:
+                continue
             self.recent[room].append((won, 0 if won else info["dist"]))
             if info["dead"]:
                 self.no_dash[room].append(info["no_dash"])
@@ -68,6 +74,8 @@ class Progress(BaseCallback):
             self.logger.record(f"oda {room}/bitiren", self.wins[room])
             if self.no_dash[room]:
                 self.logger.record(f"oda {room}/atilmasiz_olum", sum(self.no_dash[room]) / len(self.no_dash[room]))
+            if room not in self.learned and self.inside[room]:
+                self.logger.record(f"oda {room}/cozulen_uzaklik", self._solved(room))
             if room in self.best:
                 self.logger.record(f"oda {room}/en_iyi_saniye", self.best[room] / 60)
         if self.unlock is None:
@@ -84,6 +92,16 @@ class Progress(BaseCallback):
             why = "öğrenildi" if learned else "geçilemedi, sonra yine denenecek"
             print(f"{newest} odası {why}, {self.route[self.legs - 1]} odası açıldı ({self.num_timesteps} adım)")
         self._share()
+
+    def _solved(self, room: str) -> int:
+        """Çıkışa en çok bu kadar karo kala başlayınca denemelerin en az yarısı bitiyor."""
+        far = 0
+        tries = np.array(self.inside[room])
+        for at in range(0, int(tries[:, 0].max()) + 1, 5):
+            near = tries[(tries[:, 0] >= at) & (tries[:, 0] < at + 5), 1]
+            if len(near) >= 5 and near.mean() >= 0.5:
+                far = at + 5
+        return far
 
     def _protect(self) -> None:
         policy, now = self.model.policy, self.num_timesteps
