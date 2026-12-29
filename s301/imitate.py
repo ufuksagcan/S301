@@ -9,8 +9,6 @@ Model odayı geçmeye başlayınca örnek bırakılır, daha hızlısını bulma
 
 from __future__ import annotations
 
-import copy
-
 import numpy as np
 import torch
 from stable_baselines3.common.callbacks import BaseCallback
@@ -41,7 +39,8 @@ class Imitate(BaseCallback):
     def _on_training_start(self) -> None:
         self.optimizer = torch.optim.Adam(self.model.policy.parameters(), lr=RATE)
         self.rng = np.random.default_rng(0)
-        self.before = copy.deepcopy(self.model.policy)  # turun başındaki model, davranışı ona göre korunur
+        policy = self.model.policy
+        self.before = type(policy)(**policy._get_constructor_parameters()).to(self.model.device)  # turun başındaki model, davranışı ona göre korunur
         self.early = set(self.progress.rooms[:self.progress.legs])
 
     def gather(self, envs) -> None:
