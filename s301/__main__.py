@@ -225,6 +225,7 @@ def learn(args, out: Path) -> None:
     from .imitate import Imitate
     from .model import Extractor, Policy, load
     from .progress import Progress
+    from .remind import Remind
 
     envs = SubprocVecEnv([make_env(config(args, i), args.fake) for i in range(args.envs)], start_method="spawn")
     model = None
@@ -251,6 +252,8 @@ def learn(args, out: Path) -> None:
         if args.paths and args.imitate:
             callbacks.append(Imitate(progress, [room for room in progress.rooms if room in load_paths(args.paths)]))
             callbacks[-1].gather(envs)
+        if args.remind:
+            callbacks.append(Remind(progress, args.remind, args.area))
         try:
             model.learn(left, callback=callbacks, reset_num_timesteps=not args.resume)
         except KeyboardInterrupt:
@@ -424,6 +427,8 @@ def main() -> None:
                    help="--unlock ile: bir odada bu kadar adım takılırsa sıradakini yine de aç")
     p.add_argument("--legs", type=int, default=1, help="--unlock ile başlarken açık olan oda sayısı")
     p.add_argument("--known", action="store_true", help="--unlock ile: açık odalar baştan öğrenilmiş sayılır, bitmiş modeli hızlandırırken")
+    p.add_argument("--remind", nargs="+", metavar="ODALAR=DOSYA",
+                   help="başarısı düşen odalar bu dondurulmuş modellere bakarak geri kazanılsın, yazımı merge --teachers gibi")
     p.add_argument("--only", metavar="ODALAR", help="--unlock ile: yalnızca bu odaları çalış, ötekileri dondurulmuş modeller bilir")
     p.add_argument("--focus", type=int, default=0, metavar="N",
                    help="--unlock ile: rotanın ilk N odası çalışılmaz, onları dondurulmuş başka bir model bilir")

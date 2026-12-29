@@ -18,6 +18,7 @@ $files = @{
   's301/env.py'            = 'b7ab286b7527a07a6950d3b68d5b1244069e2f7e10c24238eddfc9c1eb31d5f0'
   's301/fake_game.py'      = '387d9096ac10d6a97eda96516abf8fa9bc7d27e3b0acd8fdb634d4a223039270'
   's301/imitate.py'        = '0ece4449ab4f5fcbf82d85e43bfe26243de3299c5e2055dd69c620a26dc6f8db'
+  's301/remind.py'         = '0000000000000000000000000000000000000000000000000000000000000000'
   's301/launch.py'         = 'd19a8b4fd97c56e02011361af92fb287fea1889277df187be5afca7ee200600a'
   's301/model.py'          = '29d1886f29e037aeb048b337a0982408e61668db7f80cba3afea434dc6a0f103'
   's301/navigation.py'     = '51cab1a5dccaab701ea9a31ae8cb4a060b462d95fa395e48a2705efe3fd9ad6a'

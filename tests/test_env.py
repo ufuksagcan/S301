@@ -1363,6 +1363,53 @@ def test_a_finished_model_starts_with_every_room_known():
     assert not p._learned("b") and p._learned("a")
 
 
+def test_a_forgotten_room_is_recovered_from_its_teacher(tmp_path):
+    import torch
+    from stable_baselines3 import PPO
+    from stable_baselines3.common.vec_env import DummyVecEnv
+
+    from s301.merge import answers
+    from s301.model import Extractor, Policy
+    from s301.progress import Progress
+    from s301.remind import Remind
+
+    from stable_baselines3.common.monitor import Monitor
+    cfg = EnvConfig(port=serve(), route=["5", "6", "7"])
+    envs = DummyVecEnv([lambda: Monitor(CelesteEnv(cfg), info_keywords=("is_success", "frames", "from_start"))])
+
+    def new(seed):
+        return PPO(Policy, envs, n_steps=256, batch_size=64, seed=seed, device="cpu", learning_rate=1e-6,
+                   policy_kwargs={"features_extractor_class": Extractor, "net_arch": [128, 128]})
+
+    teacher, model = new(1), new(0)
+    with torch.no_grad():
+        teacher.policy.action_net.bias += torch.tensor([0, 0, 2.0] + [0] * (len(teacher.policy.action_net.bias) - 3))
+    teacher.save(tmp_path / "o.zip")
+    progress = Progress(["5", "6", "7"], 0.7, legs=2, known=True)
+    remind = Remind(progress, [f"5..6={tmp_path / 'o.zip'}"], 1)
+    remind.weak = lambda: ["6"]
+    model.learn(512, callback=[progress, remind])
+    turn = remind.turn
+    mine = np.isin(remind.rooms, ["6"])
+
+    def gap(rows):
+        part = {k: v[torch.as_tensor(rows)].float() for k, v in turn.items()}
+        with torch.no_grad():
+            goal, now = answers(teacher.policy, part)[0], answers(model.policy, part)[0]
+        return float((goal.exp() * (goal - now)).sum(1).mean())
+
+    before = gap(mine)
+    for _ in range(30):
+        remind._on_rollout_start()
+    assert mine.any() and gap(mine) < before / 2
+    remind.weak = Remind.weak.__get__(remind)
+    progress.recent.clear()
+    progress.recent["6"].extend([(i < 60, 0) for i in range(100)])
+    progress.recent["5"].extend([(i < 90, 0) for i in range(100)])
+    assert remind.weak() == ["6"]
+    envs.close()
+
+
 def test_focus_teachers():
     from s301.merge import assign
 
