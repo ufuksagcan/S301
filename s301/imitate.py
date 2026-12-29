@@ -9,6 +9,8 @@ Model odayı geçmeye başlayınca örnek bırakılır, daha hızlısını bulma
 
 from __future__ import annotations
 
+import copy
+
 import numpy as np
 import torch
 from stable_baselines3.common.callbacks import BaseCallback
@@ -21,7 +23,7 @@ RATE = 3e-4
 ENOUGH = 0.9  # tuşa bu olasılıkla basılıyorsa daha fazla zorlanmaz, denemeye yer kalsın
 DONE = 0.5  # örnekle çalışılan oda bir kez bu başarıya ulaşınca gerisi ödüle bırakılır
 OWN = 0.05  # eğitim sürerken zaten açık olan odayı bu kadar geçebilen model kendi yolunu bulmuştur, örnek onu bozuyor
-CLOSE = 0.93  # tuşlar bu kadar benziyorsa o tur bırakılır
+CLOSE = 0.9  # tuşlar bu kadar benziyorsa o tur bırakılır. 0,93 iken hiç bırakmıyor, eğitimi üçte bir yavaşlatıyordu
 DRIFT = 0.02  # öteki odalardaki davranış bu kadar değiştiyse o tur örnek göstermeye devam edilmez
 WORTH = 0.05  # puan tahmini aynı katmanları kullanır, onun da değişmemesinin ağırlığı
 KEEP = 20.0  # son turda oynanan öteki odalardaki davranışın değişmemesinin ağırlığı
@@ -39,6 +41,7 @@ class Imitate(BaseCallback):
     def _on_training_start(self) -> None:
         self.optimizer = torch.optim.Adam(self.model.policy.parameters(), lr=RATE)
         self.rng = np.random.default_rng(0)
+        self.before = copy.deepcopy(self.model.policy)  # turun başındaki model, davranışı ona göre korunur
         self.early = set(self.progress.rooms[:self.progress.legs])
 
     def gather(self, envs) -> None:
@@ -76,12 +79,12 @@ class Imitate(BaseCallback):
         policy, device = self.model.policy, self.model.device
         policy.set_training_mode(True)
         sizes = [int(n) for n in self.model.action_space.nvec]
-        rows = self.rng.choice(others, size=(BATCHES, BATCH))
-        old = [{name: torch.as_tensor(part[some], device=device) for name, part in self.played.items()} for some in rows]
-        with torch.no_grad():
-            goals = [answers(policy, part) for part in old]
+        self.before.load_state_dict(policy.state_dict())
         likely = []
-        for part, (goal, worth) in zip(old, goals):
+        for some in self.rng.choice(others, size=(BATCHES, BATCH)):
+            part = {name: torch.as_tensor(value[some], device=device) for name, value in self.played.items()}
+            with torch.no_grad():
+                goal, worth = answers(self.before, part)
             grids, vecs, keys = [], [], []
             for room in rooms:
                 grid, vec, action = self.shown[room]
