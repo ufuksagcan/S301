@@ -1318,6 +1318,12 @@ def test_focus_opens_rooms_side_by_side():
     p._on_rollout_start()
     p._on_rollout_end()
     assert p.legs == 3 + FOCUS_LIMIT
+    p.recent["d"].extend([(i < 72, 0) for i in range(100)])
+    p._share()
+    p.recent["d"].extend([(i < 48, 0) for i in range(60)])
+    assert 0.55 < p._rate("d") < 0.7
+    p._on_rollout_end()
+    assert p.legs == 4 + FOCUS_LIMIT  # öğrenilmiş oda biraz gerileyince yeni oda yine açılır
     p.recent["d"].extend([(i < 95, 0) for i in range(100)])
     p._share()
     w = env.weights

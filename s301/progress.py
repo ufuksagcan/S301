@@ -125,7 +125,9 @@ class Progress(BaseCallback):
         else:
             stuck = self.num_timesteps - self.opened >= self.patience and waiting < STUCK_LIMIT
         # Eskiler gerilerken yeni oda açılırsa unutma hızlanıyor
-        steady = all(self._rate(room) >= self.unlock for room in self.rooms[self.focus:self.legs] if room in self.learned)
+        # `focus` ile zorluk sınırında gidip gelen bir oda ötekileri bekletmesin
+        least = self.unlock - (0.15 if self.focus else 0)
+        steady = all(self._rate(room) >= least for room in self.rooms[self.focus:self.legs] if room in self.learned)
         if (learned or stuck) and steady and self.legs < len(self.rooms):
             self.legs += 1
             self.opened = self.num_timesteps
