@@ -54,7 +54,7 @@ function Start-Training($resume, $legs) {
     # Arama yolunun gectigi noktalar varsa uzun odalarda ilerleme onlarin sirasiyla olculur
     $ordered = if (Test-Path 'runs\sirali2.json') { ' runs\sirali2.json' } else { '' }
     $guides = " --guide yollar\bolum2.json$ordered --dash-cost 0.1"
-    if ($Only) { $guides += " --only $Only" }
+    if ($Only) { $guides += " --only $Only --flow 0.2" }  # onceki oda calisilmadigi icin kosarak giris azaltilir
     if ($Focus) { $guides += " --focus $Focus --patience 750000" }
   }
   @(
