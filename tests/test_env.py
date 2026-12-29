@@ -1353,6 +1353,16 @@ def test_only_the_named_rooms_are_worked():
         Progress(["a", "bitis"], 0.7, only=["x"])
 
 
+def test_a_finished_model_starts_with_every_room_known():
+    from s301.progress import Progress
+
+    p = Progress([*"abc", "bitis"], 0.7, legs=3, known=True)
+    p._init_callback()
+    assert all(p._learned(room) for room in "abc")
+    p.recent["b"].extend([(i < 40, 0) for i in range(100)])
+    assert not p._learned("b") and p._learned("a")
+
+
 def test_focus_teachers():
     from s301.merge import assign
 

@@ -34,18 +34,20 @@ class Progress(BaseCallback):
 
     `focus` verilirse rotanın ilk `focus` odası çalışılmaz ve unutulabilir: onları daha önce dondurulmuş bir
     model bilir, `merge` ikisini birleştirir. Oda çoğaldıkça zamanın çoğu bilinen odaların tekrarına gidiyordu.
+    `known` verilirse açık odalar baştan öğrenilmiş sayılır: bitmiş bir model sağlamlaştırılıp hızlandırılırken
+    odanın başından ve önceki odadan koşarak başlanır. Yarısından azı geçilen oda sonra yine öğrenilmemiş sayılır.
     `only` verilirse yalnızca adı geçen odalar çalışılır, yeni oda açılmaz.
     """
 
     def __init__(self, route: list[str], unlock: float | None = None, legs: int = 1, patience: int = 1_500_000,
                  out: Path | None = None, focus: int = 0,
-                 only: list[str] | None = None):
+                 only: list[str] | None = None, known: bool = False):
         super().__init__()
         self.out = out
         self.rooms = [route[i] for i in playable(route)]
         self.unlock, self.legs, self.patience = unlock, max(legs, focus + 1), patience
         self.focus = focus or bool(only)  # odaların bir kısmını dondurulmuş modeller biliyor
-        self.only = only
+        self.only, self.known = only, known
         if only:
             if missing := set(only) - set(self.rooms):
                 raise ValueError(f"Rotada olmayan oda: {', '.join(sorted(missing))}")
@@ -71,7 +73,7 @@ class Progress(BaseCallback):
         self.no_dash = defaultdict(lambda: deque(maxlen=WINDOW))  # ölürken atılma hakkı bitmiş miydi
         self.dashes = defaultdict(lambda: deque(maxlen=WINDOW))  # baştan başlayan denemeler: (atılma sayısı, ilk atılmanın karesi)
         self.flowed = defaultdict(lambda: deque(maxlen=WINDOW))  # önceki odadan koşarak girilen denemeler
-        self.learned: set[str] = set(self.idle)
+        self.learned: set[str] = set(self.rooms[:self.legs] if self.known else self.idle)
         self.healthy: tuple[frozenset, dict, dict] | None = None  # odalar, ağ, eniyileyici
         self.broken: dict[str, int] = {}  # oda -> bozulduğu adım
         self.clock = time.perf_counter()
