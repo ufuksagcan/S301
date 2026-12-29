@@ -1,6 +1,6 @@
 # Eğitim raporu
 
-Son güncelleme: 29 Aralık 2026, 18.40 (Türkiye saati). 2. bölümün eğitimi sürüyor.
+Son güncelleme: 29 Aralık 2026, 22.20 (Türkiye saati). Sağlamlaştırma ve hız eğitimi sürüyor.
 
 Model Celeste'nin 1. bölümünü (Forsaken City, A yüzü) sıfırdan, deneme yanılmayla öğreniyor. Tuşlar için insan kaydı ya da TAS kullanılmıyor. 1. bölümde hiç insan verisi yok. 2. bölümde, normal oynanmış bir videodan yalnızca karakterin geçtiği yerler alındı.
 
@@ -9,7 +9,8 @@ Model Celeste'nin 1. bölümünü (Forsaken City, A yüzü) sıfırdan, deneme y
 - **Model 1. bölümü baştan sona, hiç ölmeden bitiriyor.** Rastgelelik kapalıyken 20 koşunun 20'si bitti, ortanca süre 80,78 saniye.
 - Aynı model hareketlerini rastgelelikle seçince 20 koşunun 15'ini hiç ölmeden bitirdi, en iyisi 82,60 saniye.
 - Model dosyası: [`modeller/bolum1.zip`](modeller/bolum1.zip), toplam 55,8 milyon adım.
-- 2. bölümün eğitimi bu modelin kopyasından başladı. 34 geçişin hepsine yol bulundu. 29 Aralık 18.21'de 28 geçiş açıktı, uzun `10` odası dışında açık olanların başarısı %75 ve üstündeydi (`7` ve `9` sınırda).
+- **Tek model iki bölümü de baştan sona, hiç ölmeden bitiriyor.** Rastgelelik kapalıyken 1. bölümde 20 koşunun 20'si (ortanca 80,7 saniye), 2. bölümde 20 koşunun 20'si (ortanca 193,3 saniye). Bölümler ayrı koşularda ölçüldü.
+- Bu model kırılgan: rastgelelik açıkken her bölümde 30 koşunun yalnızca 1'i bitti, komşu kayıtların çoğu 2. bölümü bitiremedi. Şimdiki eğitim bunu düzeltmek ve süreyi kısaltmak için.
 
 ## Baştan sona koşular
 
@@ -135,6 +136,9 @@ Yani farkı 1. değişiklik yaratıyor gibi, ama tekrar sayısı az. 2 ve 3'ün 
 - **Yeni odalar yavaş öğreniliyordu.** Arama programının kendi bulduğu tuşlar, modelin henüz geçemediği odalarda örnek olarak gösteriliyor. Yeni bir geçişin %70'e gelmesi 29 Aralık'ta ölçülen beş geçişte 3,4 ile 5,3 dakika sürdü. İlk denemede örnek, modelin zaten geçtiği odalarda da gösterilmişti ve onları bozmuştu, düzeltildi.
 - **Zamanın çoğu eski odalara gidiyordu.** İlk 17 geçişi dondurulmuş bir model biliyor, eğitim yalnızca kalanlarla uğraşıyor. İki model sonunda birleştirilecek.
 
+- **Çok uzun odada rastgele tuşlar denemelerin çoğunu bozuyordu.** `10` odası tek başına çalıştırıldı, sonunda rastgelelik azaltıldı. Seçilen kayıt odayı rastgelelik kapalıyken 50 denemenin 49'unda, açıkken 60 denemenin 30'unda geçti.
+- **Birleştirme.** 54 geçişi bilen altı kayıt, 4 milyon adımda tek modele öğretildi. Tek modelin rastgelelik açıkken geçiş başına ortalama başarısı %93.
+
 ## Eski odaların başarısı neden düşük görünüyor
 
 Eğitim günlüğünde eski odalar %99-100'den yer yer %74-95'e indi. Aynı model rastgelelik kapalıyken bu odaların hepsini 40/40 bitirdi. Yani model odaları unutmadı, düşük görünen oran büyük olasılıkla eğitimde eklenen rastgelelikten geliyor.
@@ -149,6 +153,5 @@ Eğitim günlüğünde eski odalar %99-100'den yer yer %74-95'e indi. Aynı mode
 
 ## Sırada
 
-1. 2. bölümü öğrenmek ve baştan sona bitirmek.
-2. İki bölümün modelini tek modelde birleştirmeyi denemek. Amaç, sonunda oyunun tamamını tek modelin oynaması.
-3. Diğer bölümler, ardından yalnızca hıza çalışan ayrı bir eğitim.
+1. Tek modeli rastgelelik açıkken de bitirecek kadar sağlamlaştırmak.
+2. İki bölümün süresini kısaltmak.
