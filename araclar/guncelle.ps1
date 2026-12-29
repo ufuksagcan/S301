@@ -6,7 +6,7 @@
 param([string]$Checkpoint = '', [int]$Rooms = 0, [int]$Copies = 10, [switch]$Chapter2, [int]$Focus = 0)
 $ErrorActionPreference = 'Stop'
 if ($Checkpoint) { $Checkpoint = (Resolve-Path $Checkpoint).Path }
-$commit = '62dc92c92a3494ff22248eb03c73707c86917824'
+$commit = '0c2d46127e4bb0e2939789cdcd1dbb8d2c406b78'
 $base = "https://raw.githubusercontent.com/ufuksagcan/S301/$commit"
 $root = Join-Path $HOME 'Downloads\s301-test\s301-test'
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Celeste'
@@ -22,7 +22,7 @@ $files = @{
   's301/navigation.py'     = '51cab1a5dccaab701ea9a31ae8cb4a060b462d95fa395e48a2705efe3fd9ad6a'
   's301/search.py'         = '05ce15c403ad298e90d33891a5b714f4d80e31453fe7c4d052b47653bf63085f'
   's301/merge.py'         = 'f5c6f7b793d0ddab098e12d0662de64f13ebcc8f5f5b442798034a39e89208f7'
-  's301/progress.py'       = '2448682e86022cca1a220f83851d9714240e829862648408318fc76900dea449'
+  's301/progress.py'       = '16322fe869ff12e5024fbaa95b38622bfffb776c3022db1c16fa6a0e96d00d86'
   'yollar/bolum1.json'     = '3e680a2ee4e3f989bd0954551519b9ba3f33f91c2268a447cea8e46d3fa28a85'
   'yollar/bolum2.json'     = 'dcf5a5d9876a23a69bf0bfe68117d8b64a311faebdeba1b7262120bb6ce5bdda'
   'yollar/bolum3.json'     = '7d51b3d443226917a51e4e23fd90f32f0f17fd30dc2aba6674cc89a95961b724'
