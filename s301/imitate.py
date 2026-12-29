@@ -80,6 +80,7 @@ class Imitate(BaseCallback):
         sizes = [int(n) for n in self.model.action_space.nvec]
         self.before.load_state_dict(policy.state_dict())
         likely = []
+        each = BATCH // len(rooms) + 1
         for some in self.rng.choice(others, size=(BATCHES, BATCH)):
             part = {name: torch.as_tensor(value[some], device=device) for name, value in self.played.items()}
             with torch.no_grad():
@@ -87,7 +88,7 @@ class Imitate(BaseCallback):
             grids, vecs, keys = [], [], []
             for room in rooms:
                 grid, vec, action = self.shown[room]
-                some = torch.as_tensor(self.rng.integers(len(vec), size=BATCH // len(rooms) + 1))
+                some = torch.as_tensor(self.rng.integers(len(vec), size=each))
                 grids.append(grid[some])
                 vecs.append(vec[some])
                 keys.append(action[some])
@@ -104,12 +105,14 @@ class Imitate(BaseCallback):
             loss.backward()
             torch.nn.utils.clip_grad_norm_(policy.parameters(), 0.5)
             self.optimizer.step()
-            likely.append(chosen.detach().exp().mean().item())
-            if likely[-1] > CLOSE:
+            likely.append(chosen.detach().exp().view(len(rooms), each, -1).mean((1, 2)).tolist())
+            if min(likely[-1]) > CLOSE:  # ortalamaya bakılırsa kolay odalar zor odanın örneğini erken bitirir
                 break
         policy.set_training_mode(False)
         self.logger.record("ornek/oda", len(rooms))
         self.logger.record("ornek/benzerlik", float(np.mean(likely)))
+        for room, last in zip(rooms, likely[-1] if likely else ()):
+            self.logger.record(f"oda {room}/benzerlik", last)
         self.logger.record("ornek/adim", len(likely))
 
     def _on_step(self) -> bool:
