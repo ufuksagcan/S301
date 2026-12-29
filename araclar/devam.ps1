@@ -2,7 +2,7 @@
 # computer was switched off too, and needs no internet. If arama.bat exists, the path search continues as well.
 $root = Split-Path $PSScriptRoot
 Set-Location $root
-if (Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -match '-m s301 train' }) {
+if (Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -match '-m s301 (train|merge)' }) {
   Write-Host 'Egitim zaten calisiyor.'; Start-Sleep 4; exit 0
 }
 if (-not (Get-Process steam -ErrorAction SilentlyContinue)) { Write-Host 'Once Steam acik olmali.'; Start-Sleep 6; exit 1 }

@@ -64,7 +64,7 @@ function Start-Training($resume, $legs) {
   Start-Process $bat -WindowStyle Minimized
 }
 function Stop-Training {
-  Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -match '-m s301 train' } |
+  Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -match '-m s301 (train|merge)' } |
     ForEach-Object { & taskkill.exe /PID $_.ProcessId /T /F 2>$null | Out-Null }
   Start-Sleep 5
 }
