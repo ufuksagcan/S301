@@ -15,12 +15,16 @@ from stable_baselines3.common.callbacks import BaseCallback
 
 from .merge import answers
 
-BATCHES = 40  # her turdan sonra bu kadar küçük güncelleme. 4 iken deneme oyununda neredeyse hiç işe yaramadı
+BATCHES = 40  # her turdan sonra en çok bu kadar küçük güncelleme. 4 iken deneme oyununda neredeyse hiç işe yaramadı
 BATCH = 256
 RATE = 3e-4
 ENOUGH = 0.9  # tuşa bu olasılıkla basılıyorsa daha fazla zorlanmaz, denemeye yer kalsın
-OWN = 0.3  # odayı bu kadar geçebilen model kendi yolunu bulmuştur, başka yolun tuşları onu bozuyor
-KEEP = 1.0  # son turda oynanan yerlerdeki davranışın değişmemesinin ağırlığı
+DONE = 0.5  # örnekle çalışılan oda bir kez bu başarıya ulaşınca gerisi ödüle bırakılır
+OWN = 0.05  # eğitim sürerken zaten açık olan odayı bu kadar geçebilen model kendi yolunu bulmuştur, örnek onu bozuyor
+CLOSE = 0.93  # tuşlar bu kadar benziyorsa o tur bırakılır
+DRIFT = 0.02  # öteki odalardaki davranış bu kadar değiştiyse o tur örnek göstermeye devam edilmez
+WORTH = 0.05  # puan tahmini aynı katmanları kullanır, onun da değişmemesinin ağırlığı
+KEEP = 20.0  # son turda oynanan öteki odalardaki davranışın değişmemesinin ağırlığı
 AHEAD = 2  # sırada bekleyen bu kadar odanın yolu da önceden gösterilir
 
 
@@ -29,10 +33,13 @@ class Imitate(BaseCallback):
         super().__init__()
         self.progress, self.rooms = progress, rooms
         self.shown: dict[str, tuple] = {}
+        self.where: list[list[str]] = []  # turun her adımında oyunların bulunduğu odalar
+        self.own: set[str] = set()  # modelin kendi geçmeye başladığı odalar
 
     def _on_training_start(self) -> None:
         self.optimizer = torch.optim.Adam(self.model.policy.parameters(), lr=RATE)
         self.rng = np.random.default_rng(0)
+        self.early = set(self.progress.rooms[:self.progress.legs])
 
     def gather(self, envs) -> None:
         """Yolları oynatıp her andaki gözlemi ve basılan tuşları toplar. Eğitim başlamadan önce çağrılır."""
@@ -44,15 +51,17 @@ class Imitate(BaseCallback):
 
     def wanted(self) -> list[str]:
         p = self.progress
+        full = {room for room in p.rooms[:p.legs] if len(p.recent[room]) == p.recent[room].maxlen}
+        self.own |= {room for room in full if room in p.learned or p._rate(room) >= (OWN if room in self.early else DONE)}
+        # Baştan açık olan odaların durumu bilinene kadar beklenir: kayıttan sürerken sayaçlar boştur
+        self.early -= full  # durumu belli oldu: ya kendi yolu var ya da bundan sonra örnekle çalışılır
         return [room for i, room in enumerate(p.rooms[:p.legs + AHEAD])
-                if i >= p.focus and room in self.shown and (i >= p.legs or not p._learned(room) and not self._passes(room))]
-
-    def _passes(self, room: str) -> bool:
-        tries = self.progress.recent[room]
-        return len(tries) == tries.maxlen and self.progress._rate(room) >= OWN
+                if i >= p.focus and room in self.shown and room not in self.own and room not in self.early]
 
     def _on_rollout_end(self) -> None:
         played = self.model.rollout_buffer.observations
+        self.rooms_played = np.array(self.where).reshape(-1)
+        self.where = []
         self.played = {name: part.reshape(-1, *part.shape[2:]) for name, part in played.items()}
 
     def _on_rollout_start(self) -> None:
@@ -60,15 +69,19 @@ class Imitate(BaseCallback):
         rooms = self.wanted()
         if not rooms or not hasattr(self, "played"):
             return
+        # Örnek gösterilen odanın kendi eski davranışı korunmaz, yoksa iki istek birbirini götürür
+        others = np.flatnonzero(~np.isin(self.rooms_played, rooms))
+        if len(others) == 0:
+            others = np.arange(len(self.rooms_played))
         policy, device = self.model.policy, self.model.device
         policy.set_training_mode(True)
         sizes = [int(n) for n in self.model.action_space.nvec]
-        rows = self.rng.integers(len(self.played["vec"]), size=(BATCHES, BATCH))
+        rows = self.rng.choice(others, size=(BATCHES, BATCH))
         old = [{name: torch.as_tensor(part[some], device=device) for name, part in self.played.items()} for some in rows]
         with torch.no_grad():
-            goals = [answers(policy, part)[0] for part in old]
+            goals = [answers(policy, part) for part in old]
         likely = []
-        for part, goal in zip(old, goals):
+        for part, (goal, worth) in zip(old, goals):
             grids, vecs, keys = [], [], []
             for room in rooms:
                 grid, vec, action = self.shown[room]
@@ -76,20 +89,27 @@ class Imitate(BaseCallback):
                 grids.append(grid[some])
                 vecs.append(vec[some])
                 keys.append(action[some])
-            kept = (goal.exp() * (goal - answers(policy, part)[0])).sum(1).mean()
+            now, value = answers(policy, part)
+            kept = (goal.exp() * (goal - now)).sum(1).mean()
+            if kept.item() > DRIFT:
+                break
             logits = answers(policy, {"grid": torch.cat(grids).float().to(device), "vec": torch.cat(vecs).float().to(device)})[0]
             action = torch.cat(keys).to(device)
             chosen = torch.stack([key.gather(1, action[:, i:i + 1])[:, 0]
                                   for i, key in enumerate(logits.split(sizes, dim=1))], dim=1)
-            loss = (np.log(ENOUGH) - chosen).clamp(min=0).sum(1).mean() + KEEP * kept
+            loss = (np.log(ENOUGH) - chosen).clamp(min=0).sum(1).mean() + KEEP * kept + WORTH * torch.nn.functional.mse_loss(value, worth)
             self.optimizer.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(policy.parameters(), 0.5)
             self.optimizer.step()
             likely.append(chosen.detach().exp().mean().item())
+            if likely[-1] > CLOSE:
+                break
         policy.set_training_mode(False)
         self.logger.record("ornek/oda", len(rooms))
         self.logger.record("ornek/benzerlik", float(np.mean(likely)))
+        self.logger.record("ornek/adim", len(likely))
 
     def _on_step(self) -> bool:
+        self.where.append([info["room"] for info in self.locals["infos"]])
         return True

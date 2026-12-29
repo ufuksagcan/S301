@@ -1237,7 +1237,7 @@ def test_found_keys_are_shown_until_the_room_is_learned(tmp_path):
     envs = DummyVecEnv([lambda: Monitor(CelesteEnv(cfg), info_keywords=("is_success", "frames", "from_start"))])
     model = PPO(Policy, envs, n_steps=128, batch_size=64, seed=0, device="cpu",
                 policy_kwargs={"features_extractor_class": Extractor, "net_arch": [128, 128]})
-    progress = Progress(["5", "6", "7"], 0.7, legs=2)
+    progress = Progress(["5", "6", "7"], 0.7, legs=1)
     shown = Imitate(progress, ["5", "6"])
     shown.gather(envs)
     grid, vec, action = shown.shown["6"]
@@ -1253,11 +1253,29 @@ def test_found_keys_are_shown_until_the_room_is_learned(tmp_path):
 
     first = likely()
     model.learn(128 * 40, callback=[progress, shown])
-    progress.recent["6"].clear()
-    progress.learned.discard("6")
-    assert likely() > first + 0.1 and shown.wanted() == ["6"]
-    progress.recent["6"].extend([(i < 40, 0) for i in range(100)])
+    assert likely() > first + 0.1
+    progress.legs = 2
+    for room, recent in progress.recent.items():
+        recent.clear()
+    progress.learned.clear()
+    shown.own.clear()
+    shown.early = {"5", "6"}
+    assert shown.wanted() == []  # kayıttan sürerken odanın durumu bilinene kadar beklenir
+    progress.recent["6"].extend([(False, 9)] * 100)
+    assert shown.wanted() == ["6"]
+    progress.recent["6"].extend([(i < 15, 0) for i in range(100)])
+    assert shown.wanted() == ["6"]  # örnekle geçmeye başladı, sürer
+    progress.recent["6"].extend([(i < 60, 0) for i in range(100)])
     assert shown.wanted() == []
+    progress.recent["6"].extend([(False, 9)] * 100)
+    assert shown.wanted() == []  # kendi yolunu bulmuş oda sonradan düşse de örneğe dönmez
+    shown.early.clear()
+    shown.own.clear()
+    progress.recent["6"].clear()
+    assert shown.wanted() == ["6"]  # yeni açılan odada beklenmez
+    shown.early = {"6"}
+    progress.recent["6"].extend([(i < 15, 0) for i in range(100)])
+    assert shown.wanted() == []  # baştan açık odanın kendi yolu varsa dokunulmaz
     envs.close()
 
 
