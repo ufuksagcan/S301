@@ -2,8 +2,9 @@
 # -Checkpoint: continue from this file (in a folder of an earlier run) instead of the newest one.
 # -Rooms: number of open rooms. -Copies: number of games.
 # -Focus: the first N rooms are left to a frozen model and not played.
+# -Only: just these rooms are played, for example -Only "2:7,2:9,2:10". Quote the list.
 # -Chapter2: train chapter 2 alone, starting from the finished chapter 1 model given with -Checkpoint.
-param([string]$Checkpoint = '', [int]$Rooms = 0, [int]$Copies = 10, [switch]$Chapter2, [int]$Focus = 0)
+param([string]$Checkpoint = '', [int]$Rooms = 0, [int]$Copies = 10, [switch]$Chapter2, [int]$Focus = 0, [string]$Only = '')
 $ErrorActionPreference = 'Stop'
 if ($Checkpoint) { $Checkpoint = (Resolve-Path $Checkpoint).Path }
 $commit = 'ac340894dc0e59fca7ba5f5db510362ba985b9eb'
@@ -53,6 +54,7 @@ function Start-Training($resume, $legs) {
     # Arama yolunun gectigi noktalar varsa uzun odalarda ilerleme onlarin sirasiyla olculur
     $ordered = if (Test-Path 'runs\sirali2.json') { ' runs\sirali2.json' } else { '' }
     $guides = " --guide yollar\bolum2.json$ordered --dash-cost 0.1"
+    if ($Only) { $guides += " --only $Only" }
     if ($Focus) { $guides += " --focus $Focus --patience 750000" }
   }
   @(

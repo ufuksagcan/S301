@@ -245,7 +245,8 @@ def learn(args, out: Path) -> None:
             args.first_step = model.num_timesteps
         left = args.first_step + args.steps - model.num_timesteps
         saver = CheckpointCallback(max(100_000 // args.envs, 1), str(out), name_prefix="model")
-        progress = Progress(args.route.split(","), args.unlock, args.legs, args.patience, out, args.focus)
+        progress = Progress(args.route.split(","), args.unlock, args.legs, args.patience, out, args.focus,
+                            args.only.split(",") if args.only else None)
         callbacks = [saver, progress]
         if args.paths and args.imitate:
             callbacks.append(Imitate(progress, [room for room in progress.rooms if room in load_paths(args.paths)]))
@@ -422,6 +423,7 @@ def main() -> None:
     p.add_argument("--patience", type=int, default=1_500_000,
                    help="--unlock ile: bir odada bu kadar adım takılırsa sıradakini yine de aç")
     p.add_argument("--legs", type=int, default=1, help="--unlock ile başlarken açık olan oda sayısı")
+    p.add_argument("--only", metavar="ODALAR", help="--unlock ile: yalnızca bu odaları çalış, ötekileri dondurulmuş modeller bilir")
     p.add_argument("--focus", type=int, default=0, metavar="N",
                    help="--unlock ile: rotanın ilk N odası çalışılmaz, onları dondurulmuş başka bir model bilir")
     p.add_argument("--learning-rate", type=float, default=3e-4)

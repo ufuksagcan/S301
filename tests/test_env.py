@@ -1330,6 +1330,29 @@ def test_focus_opens_rooms_side_by_side():
     assert w[2] + w[3] <= sum(w[4:]) + 1e-9  # öğrenilmiş odalar yenilerden çok oynanmaz
 
 
+def test_only_the_named_rooms_are_worked():
+    from s301.progress import Progress
+
+    class Env:
+        def env_method(self, name, weights, learned):
+            self.weights, self.known = weights, learned
+
+    env = Env()
+    p = Progress([*"abcdef", "bitis"], 0.7, legs=6, only=["c", "d"])
+    p._init_callback()
+    logger = type("Log", (), {"record": lambda *a: None})()
+    p.model = type("Model", (), {"get_env": lambda self: env, "num_timesteps": 0, "logger": logger})()
+    p._protect = lambda: None
+    p._on_training_start()
+    assert p.legs == 4 and p._worked() == ["c", "d"]
+    assert env.weights[:2] == [0, 0] and env.known == [True, True, False, False]
+    p.recent["c"].extend([(True, 0)] * 100)
+    p._on_rollout_end()
+    assert p.legs == 4 and 0 < env.weights[2] <= env.weights[3] / 2  # yeni oda açılmaz, süre zor odaya gider
+    with pytest.raises(ValueError):
+        Progress(["a", "bitis"], 0.7, only=["x"])
+
+
 def test_focus_teachers():
     from s301.merge import assign
 

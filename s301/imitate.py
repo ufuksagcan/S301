@@ -57,8 +57,9 @@ class Imitate(BaseCallback):
         self.own |= {room for room in full if room in p.learned or p._rate(room) >= (OWN if room in self.early else DONE)}
         # Baştan açık olan odaların durumu bilinene kadar beklenir: kayıttan sürerken sayaçlar boştur
         self.early -= full  # durumu belli oldu: ya kendi yolu var ya da bundan sonra örnekle çalışılır
-        return [room for i, room in enumerate(p.rooms[:p.legs + AHEAD])
-                if i >= p.focus and room in self.shown and room not in self.own and room not in self.early]
+        ahead = 0 if p.only else AHEAD
+        return [room for room in p.rooms[:p.legs + ahead]
+                if room not in p.idle and room in self.shown and room not in self.own and room not in self.early]
 
     def _on_rollout_end(self) -> None:
         played = self.model.rollout_buffer.observations
