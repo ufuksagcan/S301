@@ -1,6 +1,6 @@
 # Eğitim raporu
 
-Son güncelleme: 28 Aralık 2026, 17.55 (Türkiye saati). Eğitim sürüyor.
+Son güncelleme: 29 Aralık 2026, 18.40 (Türkiye saati). 2. bölümün eğitimi sürüyor.
 
 Model Celeste'nin 1. bölümünü (Forsaken City, A yüzü) sıfırdan, deneme yanılmayla öğreniyor. Tuşlar için insan kaydı ya da TAS kullanılmıyor. 1. bölümde hiç insan verisi yok. 2. bölümde, normal oynanmış bir videodan yalnızca karakterin geçtiği yerler alındı.
 
@@ -9,7 +9,7 @@ Model Celeste'nin 1. bölümünü (Forsaken City, A yüzü) sıfırdan, deneme y
 - **Model 1. bölümü baştan sona, hiç ölmeden bitiriyor.** Rastgelelik kapalıyken 20 koşunun 20'si bitti, ortanca süre 80,78 saniye.
 - Aynı model hareketlerini rastgelelikle seçince 20 koşunun 15'ini hiç ölmeden bitirdi, en iyisi 82,60 saniye.
 - Model dosyası: [`modeller/bolum1.zip`](modeller/bolum1.zip), toplam 55,8 milyon adım.
-- 2. bölümün eğitimi 17.43'te bu modelin kopyasından başladı. Arama programı 34 geçişin 32'sine yol buldu, `7` ve `10` eksik.
+- 2. bölümün eğitimi bu modelin kopyasından başladı. 34 geçişin hepsine yol bulundu. 29 Aralık 18.21'de 28 geçiş açıktı, uzun `10` odası dışında açık olanların başarısı %75 ve üstündeydi (`7` ve `9` sınırda).
 
 ## Baştan sona koşular
 
@@ -124,6 +124,16 @@ Yani farkı 1. değişiklik yaratıyor gibi, ama tekrar sayısı az. 2 ve 3'ün 
 **En iyi bildiği hareket bazen kilitliyor.** 56,0 milyon adımdaki kayıt, rastgelelik kapalıyken 3. odada yaklaşık 400 kare kıpırdamadan durup sonra düştü. Aynı kayıt rastgelelik açıkken o odayı 62 girişin 61'inde geçti. Bu yüzden saklanacak model iki ölçüme birlikte bakılarak seçiliyor.
 
 **Yeni oda çalışılırken eskiler unutuluyordu.** 12a öğrenilirken 6. oda %41'e indi. Öğrenilmiş odalar artık denemelerin en çok üçte ikisini alıyor ve biri %70'in altındayken yeni oda açılmıyor. Bölümler de ayrı ayrı öğretiliyor: biten bölümün modeli saklanıyor, sıradaki onun kopyasından başlıyor.
+
+## 2. bölümde takıldığı yerler ve çözümler
+
+- **Atılma hiç denenmiyordu.** Aynanın arkasındaki bir odada gereken yerde atılma olasılığı sıfıra inmişti, model ödülü hiç görmüyordu. Oda uzayınca atılmaya küçük bir taban olasılık verildi, oda %91'e çıktı.
+- **Kapı ancak bütün düğmelere basınca açılıyor.** Uzaklık artık önce kalan düğmelere götürüyor.
+- **Oyunun saati sıfırlanmıyordu.** Kovalayan Badeline uzun koşulardan sonra bir kare kayıyordu. Artık her deneme aynı saatle başlıyor.
+- **Ölüm, yaklaşma ödülünün hepsini geri alıyordu.** Çok uzun odalarda model ilerlediğini öğrenemiyordu. Artık yalnızca son 40 karo geri alınıyor.
+- **`10` odasının yolu kendini kesiyor.** Düz uzaklık yanlış yöne çekiyordu, ilerleme artık yolun sırasına göre ölçülüyor.
+- **Yeni odalar yavaş öğreniliyordu.** Arama programının kendi bulduğu tuşlar, modelin henüz geçemediği odalarda örnek olarak gösteriliyor. Yeni bir geçişin %70'e gelmesi 29 Aralık'ta ölçülen beş geçişte 3,4 ile 5,3 dakika sürdü. İlk denemede örnek, modelin zaten geçtiği odalarda da gösterilmişti ve onları bozmuştu, düzeltildi.
+- **Zamanın çoğu eski odalara gidiyordu.** İlk 17 geçişi dondurulmuş bir model biliyor, eğitim yalnızca kalanlarla uğraşıyor. İki model sonunda birleştirilecek.
 
 ## Eski odaların başarısı neden düşük görünüyor
 
