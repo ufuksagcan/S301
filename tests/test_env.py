@@ -1280,7 +1280,6 @@ def test_found_keys_are_shown_until_the_room_is_learned(tmp_path):
 
 
 def test_focus_leaves_the_known_rooms_to_a_frozen_model():
-    from s301.merge import assign
     from s301.progress import Progress
 
     class Env:
@@ -1295,6 +1294,38 @@ def test_focus_leaves_the_known_rooms_to_a_frozen_model():
     p.recent["c"].extend([(True, 0)] * 100)
     p._share()
     assert env.weights[:2] == [0, 0] and env.weights[2] > 0 and env.known == [True, True, True]
+
+
+def test_focus_opens_rooms_side_by_side():
+    from s301.progress import FOCUS_LIMIT, Progress
+
+    class Env:
+        def env_method(self, name, weights, learned):
+            self.weights = weights
+
+    env = Env()
+    p = Progress([*"abcdefghijklmn", "bitis"], 0.7, legs=3, focus=2)
+    p._init_callback()
+    logger = type("Log", (), {"record": lambda *a: None})()
+    p.model = type("Model", (), {"get_env": lambda self: env, "num_timesteps": 0, "logger": logger})()
+    p._protect = lambda: None
+    p._on_training_start()
+    for _ in range(20):
+        p._on_rollout_start()
+        p._on_rollout_end()
+    assert p.legs == 2 + FOCUS_LIMIT  # zor odalar beklenmeden, ama sınırlı sayıda açılır
+    p.recent["c"].extend([(True, 0)] * 100)
+    p._on_rollout_start()
+    p._on_rollout_end()
+    assert p.legs == 3 + FOCUS_LIMIT
+    p.recent["d"].extend([(i < 95, 0) for i in range(100)])
+    p._share()
+    w = env.weights
+    assert w[2] + w[3] <= sum(w[4:]) + 1e-9  # öğrenilmiş odalar yenilerden çok oynanmaz
+
+
+def test_focus_teachers():
+    from s301.merge import assign
 
     rooms = ["1", "end", "2:a", "2:b", "2:c"]
     who, files = assign(rooms, ["1=x.zip", "2=y.zip", "2:b..2:c=z.zip"], 1)

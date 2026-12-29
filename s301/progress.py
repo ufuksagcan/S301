@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import time
 from collections import defaultdict, deque
 from pathlib import Path
 
@@ -16,7 +17,7 @@ HEALTHY = 0.85  # öğrenilmiş odaların hepsi bu başarıdayken model "sağlam
 BROKEN = 0.3  # öğrenilmiş bir oda bunun altına düşerse bozulmuş sayılır
 BROKEN_STEPS = 400_000  # bu kadar adımda toparlanmazsa sağlam modele dönülür
 STUCK_LIMIT = 3  # aynı anda en çok bu kadar öğrenilmemiş oda açık durur
-FOCUS_LIMIT = 5  # `focus` ile korunacak eski oda azdır, daha çoğu birlikte çalışılabilir
+FOCUS_LIMIT = 6  # `focus` ile korunacak eski oda azdır, bu kadarı birlikte çalışılır. Zor oda ötekileri bekletmez
 
 
 class Progress(BaseCallback):
@@ -47,6 +48,11 @@ class Progress(BaseCallback):
         self.opened = self.num_timesteps
         self._share()
 
+    def _on_rollout_start(self) -> None:
+        now = time.perf_counter()
+        self.logger.record("sure/ogrenme", now - self.clock)
+        self.clock = now
+
     def _init_callback(self) -> None:
         # oda -> (bitti mi, çıkışa kalan en son uzaklık)
         self.recent = defaultdict(lambda: deque(maxlen=WINDOW))
@@ -60,6 +66,7 @@ class Progress(BaseCallback):
         self.learned: set[str] = set(self.rooms[:self.focus])
         self.healthy: tuple[frozenset, dict, dict] | None = None  # odalar, ağ, eniyileyici
         self.broken: dict[str, int] = {}  # oda -> bozulduğu adım
+        self.clock = time.perf_counter()
 
     def _on_step(self) -> bool:
         for info in self.locals["infos"]:
@@ -83,6 +90,9 @@ class Progress(BaseCallback):
         return True
 
     def _on_rollout_end(self) -> None:
+        now = time.perf_counter()
+        self.logger.record("sure/oyun", now - self.clock)
+        self.clock = now
         for room, tries in self.recent.items():
             if not tries:
                 continue  # oda yeni açıldı ya da sağlam modele yeni dönüldü
@@ -110,13 +120,16 @@ class Progress(BaseCallback):
         newest = self.rooms[self.legs - 1]
         learned = self._learned(newest)
         waiting = sum(not self._learned(room) for room in self.rooms[self.focus:self.legs])
-        stuck = self.num_timesteps - self.opened >= self.patience and waiting < (FOCUS_LIMIT if self.focus else STUCK_LIMIT)
+        if self.focus:
+            stuck = waiting < FOCUS_LIMIT
+        else:
+            stuck = self.num_timesteps - self.opened >= self.patience and waiting < STUCK_LIMIT
         # Eskiler gerilerken yeni oda açılırsa unutma hızlanıyor
         steady = all(self._rate(room) >= self.unlock for room in self.rooms[self.focus:self.legs] if room in self.learned)
         if (learned or stuck) and steady and self.legs < len(self.rooms):
             self.legs += 1
             self.opened = self.num_timesteps
-            why = "öğrenildi" if learned else "geçilemedi, sonra yine denenecek"
+            why = "öğrenildi" if learned else "sürüyor"
             print(f"{newest} odası {why}, {self.rooms[self.legs - 1]} odası açıldı ({self.num_timesteps} adım)")
         self._share()
 
@@ -164,8 +177,9 @@ class Progress(BaseCallback):
             fine = np.array([self._rate(room) >= HEALTHY for room in open_rooms]) & ~new & (weights > 0)
             if fine.any() and new.any():
                 # Oda sayısı arttıkça iyi durumdaki odalar denemelerin en çok üçte ikisini alsın. Yarısı az geldi,
-                # odalar unutuldu. Gerileyenin payı kısılmaz
-                weights[fine] *= min(1, 2 * weights[new].sum() / weights[fine].sum())
+                # odalar unutuldu. `focus` ile korunan oda azdır, onlara yarısı yeter. Gerileyenin payı kısılmaz
+                most = 1 if self.focus else 2
+                weights[fine] *= min(1, most * weights[new].sum() / weights[fine].sum())
             self.training_env.env_method("set_legs", weights.tolist(), learned)
 
     def _learned(self, room: str) -> bool:
