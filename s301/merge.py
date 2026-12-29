@@ -41,9 +41,22 @@ def assign(rooms: list[str], texts: list[str], area: int) -> tuple[dict[str, int
             mine = rooms[first:last + 1]
         else:
             mine = [room for room in rooms if area_of(room, area) == int(part)]
-        who |= {room: len(files) for room in mine}
-        files.append(file)
+        if file not in files:
+            files.append(file)
+        who |= {room: files.index(file) for room in mine}
     return who, files
+
+
+@torch.no_grad()
+def judge(teachers: list, turn: dict, device: str) -> dict:
+    """Turun her anında o odanın öğretmeninin vereceği cevabı ekler. Topluca hesaplamak tek tek sormaktan çok hızlı."""
+    guide = turn.pop("guide")
+    for teacher in guide.unique().tolist():
+        for rows in torch.nonzero(guide == teacher)[:, 0].split(BATCH):
+            goal, worth = answers(teachers[teacher], {k: turn[k][rows].float().to(device) for k in ("grid", "vec")})
+            turn.setdefault("goal", torch.empty(len(guide), goal.shape[1]))[rows] = goal.cpu()
+            turn.setdefault("worth", torch.empty(len(guide)))[rows] = worth.cpu()
+    return turn
 
 
 def merge(args, envs, out: Path) -> None:
@@ -76,17 +89,14 @@ def merge(args, envs, out: Path) -> None:
         for _ in range(ROLLOUT):
             with torch.no_grad():
                 now = {k: torch.as_tensor(v, device=args.device) for k, v in obs.items()}
-                own, _ = answers(policy, now)
-                goal, worth = torch.empty_like(own), torch.empty(count, device=args.device)
-                for teacher in np.unique(guide):
-                    rows = torch.as_tensor(np.flatnonzero(guide == teacher), device=args.device)
-                    goal[rows], worth[rows] = answers(teachers[teacher], {k: v[rows] for k, v in now.items()})
-                chosen = torch.where(torch.as_tensor(helped, device=args.device)[:, None], goal, own)
+                chosen, _ = answers(policy, now)
+                for teacher in np.unique(guide[helped]):  # öğretmenin cevabı burada yalnızca o oynuyorsa gerekir
+                    rows = torch.as_tensor(np.flatnonzero(helped & (guide == teacher)), device=args.device)
+                    chosen[rows] = answers(teachers[teacher], {k: v[rows] for k, v in now.items()})[0]
                 keys = [torch.multinomial(part.exp(), 1) for part in chosen.split(sizes, dim=1)]
             for name, value in now.items():
                 seen[name].append(value.half().cpu())
-            seen["goal"].append(goal.cpu())
-            seen["worth"].append(worth.cpu())
+            seen["guide"].append(torch.as_tensor(guide.copy()))
             obs, _, dones, infos = envs.step(torch.cat(keys, dim=1).cpu().numpy())
             for i in np.flatnonzero(dones):
                 if not helped[i]:
@@ -94,7 +104,7 @@ def merge(args, envs, out: Path) -> None:
                 guide[i] = who[envs.reset_infos[i]["room"]]
                 helped[i] = rng.random() < share
         student.num_timesteps += ROLLOUT * count
-        memory.append({name: torch.cat(parts) for name, parts in seen.items()})
+        memory.append(judge(teachers, {name: torch.cat(parts) for name, parts in seen.items()}, args.device))
 
         policy.set_training_mode(True)
         data = {name: torch.cat([turn[name] for turn in memory]) for name in memory[0]}
