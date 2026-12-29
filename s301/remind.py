@@ -7,6 +7,8 @@ yaklaştırılır. İyi giden odalarda öğretmene bakılmaz, yoksa model ondan 
 
 from __future__ import annotations
 
+from collections import deque
+
 import numpy as np
 import torch
 from stable_baselines3.common.callbacks import BaseCallback
@@ -16,9 +18,10 @@ from .model import load
 
 WEAK = 0.75  # başarısı bunun altına düşen oda öğretmene sorulur
 ENOUGH = 20  # odanın başarısı en az bu kadar denemeyle ölçülür
-STEPS = 8  # her turdan sonra en çok bu kadar küçük güncelleme
+MEMORY = 8  # zayıf odalarda son bu kadar turda görülenler çalışılır
+STEPS = 24  # her turdan sonra en çok bu kadar küçük güncelleme
 BATCH = 512
-RATE = 1e-4
+RATE = 3e-4
 KEEP = 5.0  # öteki odalardaki davranışın değişmemesinin ağırlığı
 DRIFT = 0.01  # öteki odalarda davranış bu kadar değiştiyse o tur bırakılır
 
@@ -31,6 +34,7 @@ class Remind(BaseCallback):
         self.teachers = [load(file).policy for file in files]
         self.where: list[list[str]] = []  # turun her adımında oyunların bulunduğu odalar
         self.turn: dict | None = None
+        self.memory: deque = deque(maxlen=MEMORY)  # (odalar, gözlemler, öğretmenin olasılıkları)
 
     def _on_training_start(self) -> None:
         self.optimizer = torch.optim.Adam(self.model.policy.parameters(), lr=RATE)
@@ -62,16 +66,21 @@ class Remind(BaseCallback):
         others = np.setdiff1d(np.arange(len(self.rooms)), asked)
         policy, device = self.model.policy, self.model.device
         part = {name: value[asked] for name, value in self.turn.items()}
-        goal = judge(self.teachers, {**part, "guide": torch.tensor([self.who[r] for r in self.rooms[asked]])}, device)["goal"]
+        # Öğretmen değişmediği için eski turlarda verdiği cevaplar geçerli kalır
+        part = judge(self.teachers, {**part, "guide": torch.tensor([self.who[r] for r in self.rooms[asked]])}, device)
+        self.memory.append((self.rooms[asked], part))
+        weak = self.weak()
+        seen = [(np.isin(rooms, weak), part) for rooms, part in self.memory]
+        data = {name: torch.cat([part[name][torch.as_tensor(mine)] for mine, part in seen]) for name in ("grid", "vec", "goal")}
         policy.set_training_mode(False)
         with torch.no_grad():
             old = torch.cat([answers(policy, self._part(rows))[0] for rows in np.array_split(others, len(others) // 2048 + 1)]) \
                 if len(others) else None
         gaps = []
         for _ in range(STEPS):
-            some = self.rng.integers(len(asked), size=BATCH)
-            now = answers(policy, self._part(asked[some]))[0]
-            want = goal[some].to(device)
+            some = self.rng.integers(len(data["goal"]), size=BATCH)
+            now = answers(policy, {name: data[name][some].float().to(device) for name in ("grid", "vec")})[0]
+            want = data["goal"][some].to(device)
             loss = gap = (want.exp() * (want - now)).sum(1).mean()
             if old is not None:
                 some = self.rng.integers(len(others), size=BATCH)

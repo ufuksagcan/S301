@@ -1399,7 +1399,7 @@ def test_a_forgotten_room_is_recovered_from_its_teacher(tmp_path):
         return float((goal.exp() * (goal - now)).sum(1).mean())
 
     before = gap(mine)
-    for _ in range(30):
+    for _ in range(8):
         remind._on_rollout_start()
     assert mine.any() and gap(mine) < before / 2
     remind.weak = Remind.weak.__get__(remind)
