@@ -7,6 +7,7 @@ Celeste'yi deneme yanılmayla (pekiştirmeli öğrenme) öğrenen bir model. Ön
 - Python tarafı (ortam, ödül, PPO eğitimi) çalışıyor ve uydurma bir deneme oyunuyla test edildi.
 - Celeste modu (`mod/`) gerçek oyunda çalışıyor. 8 kopya aynı anda, rastgele tuşlarla toplam normalin yaklaşık 373 katı hızda oynadı. Sıfırdan eğitilen tek model, rastgelelik kapalıyken 1. ve 2. bölümü baştan sona hiç ölmeden bitiriyor. Çalışma şimdilik durduruldu. Sonuçlar [raporda](RAPOR.md).
 - 1. bölümün modeli: [`modeller/bolum1.zip`](modeller/bolum1.zip).
+- İki bölümü de bitiren tek model: [`modeller/iki-bolum.zip`](modeller/iki-bolum.zip).
 
 ## Kurulum
 
@@ -46,6 +47,16 @@ Deneme oyununun fiziği Celeste'ye yalnızca kabaca benzer. Burada eğitilen mod
 
 ```powershell
 python -m s301 watch --deterministic --route 1,2,3,4,3b,5,6,6a,6b,6c,7,8,8b,9,9b,10a,11,12,12a,end,bitis --launch "...\Celeste\Celeste.exe" modeller/bolum1.zip
+```
+
+`modeller/iki-bolum.zip` iki bölümü de oynar. 2. bölüm için izlenecek yolun dosyaları da verilmeli, model onlarla eğitildi:
+
+```powershell
+# 1. bölüm
+python -m s301 watch --deterministic --guide yollar/bolum1.json --route 1,2,3,4,3b,5,6,6a,6b,6c,7,8,8b,9,9b,10a,11,12,12a,end,bitis --launch "...\Celeste\Celeste.exe" modeller/iki-bolum.zip
+
+# 2. bölüm
+python -m s301 watch --deterministic --guide yollar/bolum2.json yollar/sirali2.json --route "2:start,2:0,2:1,2:d0,2:d7,2:d8,2:d3,2:d3#2,2:d2,2:d0#2,2:1#2,2:0#2,2:3x,2:3,2:4,2:5,2:6,2:7,2:8,2:9,2:10,2:2,2:11,2:12b,2:12,2:13,2:end_0,2:end_1,2:end_2,2:end_3,2:end_4,2:end_3b,2:end_5,2:end_6,bitis" --launch "...\Celeste\Celeste.exe" modeller/iki-bolum.zip
 ```
 
 ### Aynı anda birden çok deneme
@@ -88,7 +99,7 @@ Odaları tek tek öğrenen model bölümü tek seferde bitiremez, çünkü odaya
 
 ### Bölümleri tek modelde birleştirme
 
-Her bölümü ayrı bir model öğrenir. `merge` onları tek modelde birleştirir: tek model oyunu oynar, her anda o bölümün öğretmenine benzetilir. Gerçek oyunda henüz denenmedi.
+Her bölümü ayrı bir model öğrenir. `merge` onları tek modelde birleştirir: tek model oyunu oynar, her anda o bölümün öğretmenine benzetilir. İki bölümün modeli böyle, altı kayıttan 4 milyon adımda birleştirildi. Komşu kayıtların çoğu bölümü bitiremedi, o yüzden kayıtları tek tek ölçüp seçmek gerekir.
 
 ```powershell
 python -m s301 merge --route 1,...,bitis,2:start,...,bitis --teachers 1=bolum1.zip 2=bolum2.zip --resume bolum2.zip --envs 9 --launch "...\Celeste\Celeste.exe" --out runs/birlesik
@@ -110,6 +121,10 @@ Henüz öğrenilmemiş odalarda az gidilmiş bir yere basmak ya da tutunmak kü�
 | `s301/env.py` | Gözlem, ödül ve deneme kuralları |
 | `s301/model.py` | Sinir ağı |
 | `s301/progress.py` | Odaların başarısını günlüğe yazar, sırası gelen odayı açar |
+| `s301/search.py` | Modelin takıldığı odaya tuşları deneyerek yol bulur |
+| `s301/imitate.py` | Bulunan tuşları, modelin geçemediği odalarda örnek gösterir |
+| `s301/merge.py` | Ayrı modelleri tek modelde birleştirir |
+| `s301/remind.py` | Unutulan odayı dondurulmuş modele bakarak geri kazandırır |
 | `s301/launch.py` | Oyun kopyalarını açar ve kapatır |
 | `s301/fake_game.py` | Oyunun yerine geçen deneme sunucusu |
 
