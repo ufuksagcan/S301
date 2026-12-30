@@ -49,7 +49,7 @@ Deneme oyununun fiziği Celeste'ye yalnızca kabaca benzer. Burada eğitilen mod
 python -m s301 watch --deterministic --route 1,2,3,4,3b,5,6,6a,6b,6c,7,8,8b,9,9b,10a,11,12,12a,end,bitis --launch "...\Celeste\Celeste.exe" modeller/bolum1.zip
 ```
 
-`modeller/iki-bolum.zip` iki bölümü de oynar. 2. bölüm için izlenecek yolun dosyaları da verilmeli, model onlarla eğitildi:
+`modeller/iki-bolum.zip` iki bölümü de oynar. 2. bölüm için izlenecek yolun dosyaları da verilmeli, model onlarla eğitildi. 20'de 20 sonucu ayrı bir ölçüm betiğiyle alındı, aşağıdaki iki komut bu modelle henüz denenmedi:
 
 ```powershell
 # 1. bölüm
