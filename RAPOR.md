@@ -1,6 +1,6 @@
 # Eğitim raporu
 
-Son güncelleme: 29 Aralık 2026, 22.20 (Türkiye saati). Sağlamlaştırma ve hız eğitimi sürüyor.
+Son güncelleme: 30 Aralık 2026. Çalışma şimdilik durduruldu.
 
 Model Celeste'nin 1. bölümünü (Forsaken City, A yüzü) sıfırdan, deneme yanılmayla öğreniyor. Tuşlar için insan kaydı ya da TAS kullanılmıyor. 1. bölümde hiç insan verisi yok. 2. bölümde, normal oynanmış bir videodan yalnızca karakterin geçtiği yerler alındı.
 
@@ -10,7 +10,7 @@ Model Celeste'nin 1. bölümünü (Forsaken City, A yüzü) sıfırdan, deneme y
 - Aynı model hareketlerini rastgelelikle seçince 20 koşunun 15'ini hiç ölmeden bitirdi, en iyisi 82,60 saniye.
 - Model dosyası: [`modeller/bolum1.zip`](modeller/bolum1.zip), toplam 55,8 milyon adım.
 - **Tek model iki bölümü de baştan sona, hiç ölmeden bitiriyor.** Rastgelelik kapalıyken 1. bölümde 20 koşunun 20'si (ortanca 80,7 saniye), 2. bölümde 20 koşunun 20'si (ortanca 193,3 saniye). Bölümler ayrı koşularda ölçüldü.
-- Bu model kırılgan: rastgelelik açıkken her bölümde 30 koşunun yalnızca 1'i bitti, komşu kayıtların çoğu 2. bölümü bitiremedi. Şimdiki eğitim bunu düzeltmek ve süreyi kısaltmak için.
+- Bu model kırılgan: rastgelelik açıkken her bölümde 30 koşunun yalnızca 1'i bitti, komşu kayıtların çoğu 2. bölümü bitiremedi. Bunu düzeltecek eğitim 16 dakika çalıştı ve durduruldu, o sırada `10` odasının başarısı %35'ten %6'ya düştü. Unutulan odayı dondurulmuş modele bakarak geri kazandıran düzeltme (`--remind`) deneme oyununda işe yaradı, gerçek oyunda denenmedi.
 
 ## Baştan sona koşular
 
@@ -151,7 +151,7 @@ Eğitim günlüğünde eski odalar %99-100'den yer yer %74-95'e indi. Aynı mode
 - Bölümün son odası, bitiş alanına girilerek geçiliyor. 1. bölümde başarısı %100.
 - Başka projelerle süre karşılaştırması aynı koşulda yapılmadı.
 
-## Sırada
+## Devam edilirse
 
 1. Tek modeli rastgelelik açıkken de bitirecek kadar sağlamlaştırmak.
 2. İki bölümün süresini kısaltmak.
