@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>S301Bridge</AssemblyName>
+    <RootNamespace>Celeste.Mod.S301Bridge</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <!-- Celeste\Mods\S301Bridge\Source içinden derlenince oyun klasörünü kendisi bulur.
+         Başka yerden derlerken: dotnet build -p:CelestePrefix="C:\...\Celeste" -->
+    <CelestePrefix Condition="'$(CelestePrefix)' == ''">..\..\..</CelestePrefix>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MonoMod.RuntimeDetour" Version="25.3.1" PrivateAssets="all" ExcludeAssets="runtime" />
+    <Reference Include="$(CelestePrefix)\Celeste.dll" Private="false" />
+    <Reference Include="$(CelestePrefix)\MMHOOK_Celeste.dll" Private="false" />
+    <Reference Include="$(CelestePrefix)\FNA.dll" Private="false" />
+  </ItemGroup>
+
+  <Target Name="CheckCeleste" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(CelestePrefix)\Celeste.dll')" Text="Celeste.dll bulunamadı: $(CelestePrefix). Everest kurulu mu? Yolu -p:CelestePrefix ile ver." />
+  </Target>
+
+  <Target Name="CopyFiles" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="..\bin" />
+  </Target>
+</Project>

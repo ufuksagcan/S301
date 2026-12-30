@@ -1,0 +1,9 @@
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+runs/
+mod/Source/bin/
+mod/Source/obj/
+# TAS dosyalarının lisansı belirtilmemiş, depoya koyulmaz
+*.tas
